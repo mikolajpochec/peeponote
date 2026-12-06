@@ -444,8 +444,26 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
       await openFs(fs)
       return true
     }
+    // a shared board without its copy here yet (wiped, or remembered from elsewhere): download it, never seed a new one
+    if (space.remote && space.store.kind === 'browser' && !(await repo.isRepo(m.fs))) {
+      set({ status: 'booting', meta: null, boards: {}, busy: 'cloning', busyDetail: 'downloading…' })
+      try {
+        await download(m.fs, space.remote, space)
+      } catch (e) {
+        set({ status: 'error', fs: null, error: `"${space.name}" could not be downloaded: ${(e as Error).message}` })
+        return false
+      } finally {
+        set({ busy: null, busyDetail: null })
+      }
+    }
     await openFs(m.fs)
     return get().status === 'ready'
+  }
+
+  /** first copy of a shared board onto this device */
+  async function download(fs: PeepoFS, url: string, space: Space) {
+    if (chooseTransport(url, useSettings.getState().transport) === 'api' && parseGitHubUrl(url)) await ghClone(fs, url, remoteAuthFor(space).token, progress)
+    else await repo.clone(fs, url, remoteAuthFor(space))
   }
 
   async function openFs(fs: PeepoFS) {
@@ -797,10 +815,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
       const fs = createBrowserFS(slot, `Browser storage · ${u.replace(/^https?:\/\//, '').replace(/\.git$/, '')}`)
       set({ busy: 'cloning', busyDetail: 'downloading…' })
       try {
-        if (!(await repo.isRepo(fs))) {
-          if (chooseTransport(u, st.transport) === 'api' && parseGitHubUrl(u)) await ghClone(fs, u, remoteAuthFor(space).token, progress)
-          else await repo.clone(fs, u, remoteAuthFor(space))
-        }
+        if (!(await repo.isRepo(fs))) await download(fs, u, space)
         useSettings.getState().setSpaces((l) => upsertSpace(l, space))
         useSettings.getState().set({ activeSpace: space.id })
         set({ spaceId: space.id, busy: null, busyDetail: null })
@@ -1695,7 +1710,9 @@ function mergeStyle<T extends object>(cur: T | undefined, patch: Partial<T>): T 
 function defaultMessage(c: repo.ChangeSummary) {
   const names: Record<string, string> = {}
   const { boards, meta } = useWorkspace.getState()
-  for (const b of Object.values(boards)) names[b.id] = b.parentId ? b.name : spaceTitle(meta?.name, b.name, b.name)
+  const st = useSettings.getState()
+  const listed = st.spaces.find((x) => x.id === st.activeSpace)?.name ?? ''
+  for (const b of Object.values(boards)) names[b.id] = b.parentId ? b.name : spaceTitle(meta?.name, b.name, listed || b.name)
   return versionTitle(c, names)
 }
 

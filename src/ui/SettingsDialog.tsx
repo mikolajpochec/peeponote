@@ -19,7 +19,7 @@ import { APP_VERSION, latestRelease } from '../version'
 import { PluginPicker } from './PluginPicker'
 import { spaceTitle } from '../spaces/spaces'
 import { openShare } from './dialogs'
-import { shortRepo } from './GitHubDialogs'
+import { whereShared } from './GitHubDialogs'
 
 const field = 'w-full rounded-md bg-swamp-700 px-2 py-1.5 text-[13px] outline-none focus:ring-1 focus:ring-frog-400 placeholder:text-frog-200/30'
 const btn = 'rounded-md bg-swamp-600 px-3 py-1.5 text-[13px] font-semibold hover:bg-swamp-500 disabled:opacity-40'
@@ -137,7 +137,7 @@ function BoardTab() {
         <div className="flex items-center gap-3 rounded-lg bg-swamp-800/60 p-2">
           <span className="text-lg">{remoteUrl ? '☁️' : space?.store.kind === 'folder' ? '📁' : '💾'}</span>
           <div className="min-w-0 flex-1 text-[13px]">
-            <div className="truncate font-semibold">{remoteUrl ? `On GitHub: ${shortRepo(remoteUrl)}` : space?.store.kind === 'folder' ? `In the folder ${space.name}` : 'On this device only'}</div>
+            <div className="truncate font-semibold">{remoteUrl ? whereShared(remoteUrl) : space?.store.kind === 'folder' ? `In the folder ${space.name}` : 'On this device only'}</div>
             <div className={hint}>{remoteUrl ? 'Save shares your changes.' : 'Saved by itself. History keeps earlier versions.'}</div>
           </div>
           <button className={`${btn} shrink-0`} onClick={openShare}>
@@ -167,7 +167,7 @@ function BoardTab() {
             />
             <span>
               Only authors may resolve threads and close reviews
-              <div className={hint}>Off: anyone can resolve a thread or close a review. On: only the comment's author resolves it and only the person who asked closes the review.</div>
+              <div className={hint}>When off, anyone can resolve a thread or close a review. When on, only the comment's author resolves it and only the person who asked closes the review.</div>
             </span>
           </label>
           <PeopleRow locked={locked} />
@@ -199,7 +199,7 @@ function AdvancedBoard() {
         title="Storage"
         sub={
           <>
-            Every board is a git repository: History is its log, and a shared board is a GitHub repo. {fs?.kind === 'folder' ? 'This one is a real folder with a .git you can use from a terminal.' : 'This one lives in the browser (IndexedDB).'}
+            Every board is a git repository. History is its log, and a shared board is a GitHub repo. {fs?.kind === 'folder' ? 'This one is a real folder with a .git you can use from a terminal.' : 'This one lives in the browser (IndexedDB).'}
           </>
         }
       >
@@ -231,7 +231,7 @@ function AdvancedBoard() {
         </div>
       </Row>
       {(wsCandidates.length > 1 || wsRoot) && (
-        <Row title="Folder in the repo" sub={<>Boards live where <code>peeponote.json</code> is: the repo root or a subfolder of a bigger repo.</>}>
+        <Row title="Folder in the repo" sub={<>Boards live where <code>peeponote.json</code> is, in the repo root or a subfolder of a bigger repo.</>}>
           {wsCandidates.length > 1 ? (
             <select value={wsRoot} onChange={(e) => void setWsRoot(e.target.value)} className={field}>
               {wsCandidates.map((c) => (

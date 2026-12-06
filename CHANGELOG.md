@@ -3,6 +3,16 @@
 Versions are `MAJOR.MINOR.PATCH`: major = the repo format or the way you work changes, minor = a new feature,
 patch = fixes and polish. Written from `src/version.ts` by `bun scripts/changelog.ts`.
 
+## 1.9.0 — Many boards, each kept your way
+*2026-12-07*
+
+- The list on the left now holds all your boards. Each one stands on its own. The + button makes a new one, opens one from GitHub, or opens a folder on your disk. The open board unfolds into the boards inside it.
+- Boards on this device save by themselves. There is no Save button to remember any more, and History still keeps earlier versions.
+- GitHub is now a choice per board. Right-click a board and pick Share on GitHub, and one click makes a private repo for it. Your other boards stay on this device.
+- A shared board keeps its Save button, and the top bar says whether others can see your latest changes yet.
+- A quieter top bar and simpler settings. History, view only, review mode and the board background are under ⋯, and the technical parts of a board (where it is stored, how it travels) sit in Settings under Board, then Advanced.
+- Everything you had moves over by itself: the board you used, and every repo you opened before, are in the list.
+
 ## 1.8.7 — What you type is what you get
 *2026-11-19*
 

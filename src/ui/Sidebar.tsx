@@ -273,7 +273,7 @@ export function Sidebar({ onOpenSettings, onNavigate, onClose }: { onOpenSetting
               data-space={space.id}
               disabled={!!busy && busy !== 'syncing'}
               onClick={() => void goToSpace(space.id)}
-              title={space.id === activeId ? 'Not open: click to try again' : `Open ${space.name}`}
+              title={space.id === activeId ? 'Not open. Click to try again' : `Open ${space.name}`}
               className={`flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-[13px] text-frog-100 hover:bg-swamp-700 disabled:opacity-60 ${space.id === activeId ? 'font-bold' : ''}`}
             >
               <span className="w-4 text-[10px] opacity-60">▸</span>

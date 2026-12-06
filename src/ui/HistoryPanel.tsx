@@ -104,7 +104,7 @@ export function HistoryPanel({ onClose, mobile }: { onClose: () => void; mobile?
         })}
         {commits.length === 0 && <li className="p-4 text-sm text-frog-200/50">No versions yet.</li>}
         {commits.length > 0 && shown.length === 0 && historyDone && (
-          <li className="p-4 text-sm text-frog-200/50">Only comments and merges so far: tick the box above to see them.</li>
+          <li className="p-4 text-sm text-frog-200/50">Only comments and merges so far. Tick the box above to see them.</li>
         )}
         {commits.length > 0 && (
           <li ref={sentinel} className="p-3 text-center text-[11px] text-frog-200/40">

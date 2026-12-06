@@ -314,7 +314,7 @@ function HistoryBanner() {
       <div className="flex flex-wrap items-center justify-center gap-3 rounded-xl border border-amber-400/40 bg-amber-900/80 px-4 py-2 text-sm text-amber-100 shadow-lg backdrop-blur">
         <Peepo name="monkaS" size={24} />
         <span>
-          <span title={viewingRef ?? undefined}>The version from {when ? new Date(when * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'earlier'}</span>: look, don't touch
+          <span title={viewingRef ?? undefined}>The version from {when ? new Date(when * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'earlier'}</span>. Look, don't touch
         </span>
         <button onClick={() => viewCommit(null)} className="rounded-md bg-(--hover-strong) px-2 py-1 font-semibold hover:bg-(--hover-strong)">
           Back to now

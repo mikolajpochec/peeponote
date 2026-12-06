@@ -37,12 +37,12 @@ export function tutorialBoards(rootId: string): Board[] {
     note(cStyle, 330, 390, 260, 185, '### 5 · Style anything\nSelect a card and a style bar appears: fill, text color, font, size, border, radius, opacity. Works on multi-select. 🎨 in the top bar styles the board itself.', {
       style: { bg: '#ddd6fe', radius: 24 },
     }),
-    note(cGit, 620, 390, 280, 185, `### 6 · It's all git\nEdits are written to the working tree as you go — a refresh never loses anything. **Save (${kbd('⌘S')})** makes a commit. History (top right) lets you peek at and restore any version.`),
+    note(cGit, 620, 390, 280, 185, `### 6 · Saved as you go\nEverything is kept on this device while you work, and peeponote keeps earlier versions by itself. **⋯ → History** lets you look at any of them and go back.`),
 
-    note(cSave, 40, 610, 260, 170, '### 7 · Save & share\nConnect a GitHub repo in ⚙ Settings (paste a token). From then on Save does everything: brings in what others saved, combines it with yours, and pushes. It only asks when you both edited the same card.', {
+    note(cSave, 40, 610, 260, 170, '### 7 · Share a board\nRight-click a board in the list → **Share on GitHub**. It gets a repo of its own; from then on **Save** shares your changes and brings in everyone else\'s. It only asks when you both edited the same card.', {
       style: { bg: '#c8f2d4' },
     }),
-    note(cSync, 330, 610, 260, 170, '### 8 · Two ways to talk to GitHub\n**GitHub API** — direct, no middleman (default for github.com).\n**git over HTTP** — standard protocol via a CORS proxy, for any host.'),
+    note(cSync, 330, 610, 260, 170, '### 8 · Many boards\nEvery board in the list on the left stands on its own: some stay on this device, some are shared. **+** makes a new one or opens one from GitHub.'),
     {
       id: cTodo,
       type: 'todo',
@@ -57,7 +57,7 @@ export function tutorialBoards(rootId: string): Board[] {
         { id: id(), text: 'Double-click a note and edit it', done: false },
         { id: id(), text: 'Drop an image onto the board', done: false },
         { id: id(), text: 'Draw an arrow between two cards', done: false },
-        { id: id(), text: `Press ${kbd('⌘S')} to commit`, done: false },
+        { id: id(), text: 'Make a second board with + in the list', done: false },
       ],
     },
     { id: id(), type: 'link', x: 40, y: 820, w: 260, h: 90, z: 1, url: 'https://github.com/isomorphic-git/isomorphic-git', title: 'Powered by isomorphic-git' },

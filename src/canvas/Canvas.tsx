@@ -403,10 +403,14 @@ export function Canvas({ board, readOnly }: { board: Board; readOnly: boolean })
       const items: MenuItem[] = []
       if (one?.type === 'board') items.push({ kind: 'item', label: 'Open board', icon: boardMark(mascotsOn(useSettings.getState().look)), shortcut: 'dbl-click', onClick: () => navigate(one.boardId) }, sep)
       if (one?.type === 'asset') items.push({ kind: 'item', label: 'Download original', icon: '⬇', onClick: () => void downloadAsset(one) }, sep)
+      // reviews and comments are for working together: a board on this device only has nobody to ask
+      if (useWorkspace.getState().remoteUrl)
+        items.push(
+          { kind: 'item', label: n > 1 ? `Ask for review of ${n} cards…` : 'Ask for review…', icon: '👀', onClick: () => useReview.getState().setRequestDialog({ boardId: board.id, targets: [...sel] }) },
+          { kind: 'item', label: 'Comments…', icon: '💬', onClick: () => useReview.getState().setOpenThread({ boardId: board.id, anchorKey: `card:${[...sel][0]}` }) },
+          sep,
+        )
       items.push(
-        { kind: 'item', label: n > 1 ? `Ask for review of ${n} cards…` : 'Ask for review…', icon: '👀', onClick: () => useReview.getState().setRequestDialog({ boardId: board.id, targets: [...sel] }) },
-        { kind: 'item', label: 'Comments…', icon: '💬', onClick: () => useReview.getState().setOpenThread({ boardId: board.id, anchorKey: `card:${[...sel][0]}` }) },
-        sep,
         { kind: 'item', label: n > 1 ? `Copy ${n} items` : 'Copy', icon: '⧉', shortcut: kbd('⌘C'), onClick: () => copySelection(live, sel) },
         ...(one
           ? [
@@ -476,7 +480,9 @@ export function Canvas({ board, readOnly }: { board: Board; readOnly: boolean })
           toast.ok('Link copied — paste it anywhere to make a link card.', 'peepoHey')
         },
       },
-      { kind: 'item', label: 'Ask for review of this board…', icon: '👀', onClick: () => useReview.getState().setRequestDialog({ boardId: board.id, targets: [] }) },
+      ...(useWorkspace.getState().remoteUrl
+        ? [{ kind: 'item', label: 'Ask for review of this board…', icon: '👀', onClick: () => useReview.getState().setRequestDialog({ boardId: board.id, targets: [] }) } as MenuItem]
+        : []),
       sep,
       ...tools.filter((t) => t.id !== 'file').map<MenuItem>((t) =>
         t.children

@@ -8,7 +8,7 @@ export interface KnownPerson extends Person {
   hasAccount: boolean
 }
 
-/** emails hidden in this workspace (Settings → Workspace → People) */
+/** emails hidden in this workspace (Settings → Board → People) */
 export const hiddenEmails = () => new Set((useWorkspace.getState().meta?.settings?.hiddenPeople ?? []).map((e) => e.trim().toLowerCase()))
 
 /** Everyone we know about: committed accounts, people who marked things seen, and git commit authors. */

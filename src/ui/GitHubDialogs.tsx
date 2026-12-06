@@ -27,6 +27,8 @@ const ghost = 'rounded-lg px-4 py-2 text-[14px] font-semibold text-frog-200 hove
 const hint = 'text-[12px] leading-relaxed text-frog-200/60'
 
 export const shortRepo = (u: string) => u.replace(/^https?:\/\//, '').replace(/^github\.com\//, '').replace(/\.git$/, '')
+/** where a shared board lives, in words: "On GitHub: me/boards", or the host for anything else */
+export const whereShared = (u: string) => (webUrl(u) ? `On GitHub: ${shortRepo(u)}` : `Shared at ${shortRepo(u)}`)
 export const webUrl = (u: string) => (/^https?:\/\/github\.com\//.test(u) ? u.replace(/\.git$/, '') : null)
 
 /** the frame both dialogs share */
@@ -123,7 +125,8 @@ function Share({ onClose }: { onClose: () => void }) {
   const remoteUrl = useWorkspace((s) => s.remoteUrl)
   const meta = useWorkspace((s) => s.meta)
   const boards = useWorkspace(selectBoards)
-  const name = spaceTitle(meta?.name, meta ? boards[meta.rootBoardId]?.name : undefined, '')
+  const listed = useSettings((s) => s.spaces.find((x) => x.id === s.activeSpace)?.name ?? '')
+  const name = spaceTitle(meta?.name, meta ? boards[meta.rootBoardId]?.name : undefined, listed)
   if (remoteUrl) return <Shared name={name} url={remoteUrl} onClose={onClose} />
   return <Connect name={name} onClose={onClose} />
 }
@@ -136,7 +139,7 @@ function Shared({ name, url, onClose }: { name: string; url: string; onClose: ()
   const set = useSettings((s) => s.set)
   const web = webUrl(url)
   return (
-    <Frame peepo="peepoHappy" title={`${name} is on GitHub`} sub="Everyone with access to the repo sees it. Save shares your changes; theirs come in by themselves." onClose={onClose}>
+    <Frame peepo="peepoHappy" title={`${name} is ${web ? 'on GitHub' : 'shared'}`} sub="Everyone with access to the repo sees it. Save shares your changes; theirs come in by themselves." onClose={onClose}>
       <div className="flex items-center gap-3 rounded-xl bg-swamp-700/60 p-3">
         <span className="text-xl">☁️</span>
         <div className="min-w-0 flex-1">
@@ -318,7 +321,7 @@ function OpenRemote({ onClose }: { onClose: () => void }) {
           {busy === 'cloning' && <p className={hint}>{busyDetail || 'Downloading…'}</p>}
         </>
       ) : (
-        <SignInFirst why="Sign in with GitHub to see your repos. A public board opens without it: paste its address below." />
+        <SignInFirst why="Sign in with GitHub to see your repos. A public board opens without it, by its address below." />
       )}
       <ByAddress busy={!!busy} open={go} />
     </Frame>

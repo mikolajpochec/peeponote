@@ -6,7 +6,7 @@
  * minor = a new feature, patch = fixes and polish. Every release that reaches `main` bumps this and adds
  * an entry here, in plain words, written for the person using peeponote rather than for git.
  */
-export const APP_VERSION = '1.8.7'
+export const APP_VERSION = '1.9.0'
 
 export interface Release {
   version: string
@@ -19,6 +19,19 @@ export interface Release {
 }
 
 export const CHANGELOG: Release[] = [
+  {
+    version: '1.9.0',
+    date: '2026-12-07',
+    title: 'Many boards, each kept your way',
+    notes: [
+      'The list on the left now holds all your boards. Each one stands on its own. The + button makes a new one, opens one from GitHub, or opens a folder on your disk. The open board unfolds into the boards inside it.',
+      'Boards on this device save by themselves. There is no Save button to remember any more, and History still keeps earlier versions.',
+      'GitHub is now a choice per board. Right-click a board and pick Share on GitHub, and one click makes a private repo for it. Your other boards stay on this device.',
+      'A shared board keeps its Save button, and the top bar says whether others can see your latest changes yet.',
+      'A quieter top bar and simpler settings. History, view only, review mode and the board background are under ⋯, and the technical parts of a board (where it is stored, how it travels) sit in Settings under Board, then Advanced.',
+      'Everything you had moves over by itself: the board you used, and every repo you opened before, are in the list.',
+    ],
+  },
   {
     version: '1.8.7',
     date: '2026-11-19',
