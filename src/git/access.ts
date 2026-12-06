@@ -33,6 +33,8 @@ export async function checkAccess(url: string, token: string, pref: TransportPre
     const info = await git.getRemoteInfo2({
       http,
       url: u,
+      // protocol v1: a v2 server only lists its branches when asked separately, and "empty" depends on them
+      protocolVersion: 1,
       corsProxy: corsProxy?.trim() || undefined,
       onAuth: token.trim() ? () => ({ username: username?.trim() || token.trim(), password: username?.trim() ? token.trim() : 'x-oauth-basic' }) : undefined,
       onAuthFailure: () => ({ cancel: true }),

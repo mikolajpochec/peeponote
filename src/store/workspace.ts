@@ -1,12 +1,18 @@
 import { create } from 'zustand'
 import type { ReadCommitResult } from 'isomorphic-git'
 import {
-  abs, activeSlot, exists, mkdirp, mountLast, pickFolder, readBytes, readText, requestFolderPermission, useBrowserStorage,
+  abs, exists, forgetSpaceStorage, legacyActiveSlot, legacyFolderName, mkdirp, mountSpace, pickFolder, readBytes, readText, requestFolderPermission,
   writeBytes, writeText, type PeepoFS,
 } from '../fs'
+import { createBrowserFS } from '../fs/lightning'
+import {
+  migrateLegacy, nameFromUrl, newBrowserSpace, patchSpace, removeSpace, sameRemote, spaceForRemote, spaceTitle, uniqueName, upsertSpace, type Space,
+} from '../spaces/spaces'
+import { createCheckpointer } from '../spaces/checkpoint'
+import { versionTitle } from '../spaces/versionTitle'
 import * as repo from '../git/repo'
 import { repoAccess, type Access } from '../git/permissions'
-import { chooseTransport, compare, fetchRemote, mergeBoardJson, mergeJsonShallow, mergeRemote, pushRemote, resetTo, type SyncCtx, type SyncState } from '../git/sync'
+import { chooseTransport, compare, fetchRemote, remoteHasContent, mergeBoardJson, mergeJsonShallow, mergeRemote, pushRemote, resetTo, type SyncCtx, type SyncState } from '../git/sync'
 import { NotFastForwardError, ghClone, isBadKey, parseGitHubUrl } from '../git/githubApi'
 import {
   ASSETS_DIR, BOARDS_DIR, WORKSPACE_FILE, boardPath, newId,
@@ -93,13 +99,28 @@ interface WorkspaceState {
   viewingBoards: Record<string, Board>
 
   // lifecycle
+  /** which top-level board (space) is open: an id from `settings.spaces` */
+  spaceId: string | null
   boot: () => Promise<void>
   grantFolder: () => Promise<void>
-  switchToFolder: () => Promise<void>
-  switchToBrowser: () => Promise<void>
-  cloneInto: (url: string) => Promise<void>
-  /** open another remote (cloning it into its own browser-storage slot the first time) with the token that works for it */
-  switchRepo: (url: string, token: string) => Promise<boolean>
+  /** open another top-level board from the list (its folder may need a click to re-grant access) */
+  openSpace: (id: string) => Promise<boolean>
+  /** a new, empty top-level board on this device; opens it and returns its id */
+  createSpace: (name: string) => Promise<string | null>
+  /** a top-level board kept in a folder on disk (asks for the folder) */
+  addFolderSpace: () => Promise<boolean>
+  /** a board shared on GitHub (or another git host): downloaded once into its own storage, then opened */
+  openRemote: (url: string, token?: string) => Promise<boolean>
+  /** take a top-level board off this device (its GitHub copy, or its folder's files, stay where they are) */
+  forgetSpace: (id: string) => Promise<void>
+  /** rename the open top-level board (its workspace name and its root board, so both say the same) */
+  renameSpace: (name: string) => void
+  /** share the open top-level board on an empty remote; returns an error in plain words, or null */
+  connectRemote: (url: string) => Promise<string | null>
+  /** stop sharing the open top-level board: it stays here, as it is, and keeps its history */
+  disconnectRemote: () => Promise<void>
+  /** a board on this device only: turn what changed since the last version into a new one (no-op when shared) */
+  checkpoint: () => Promise<void>
 
   // navigation / selection
   navigate: (boardId: string) => void
@@ -178,9 +199,14 @@ function identity() {
   const s = useSettings.getState()
   return { name: s.authorName, email: s.authorEmail }
 }
+/** the key for a space: the account's, or one remembered with that repo before 1.9 when nobody is signed in */
+function remoteAuthFor(space: Space | undefined) {
+  const s = useSettings.getState()
+  return { token: s.token || space?.token || '', username: s.username, corsProxy: s.corsProxy }
+}
 function remoteAuth() {
   const s = useSettings.getState()
-  return { token: s.token, username: s.username, corsProxy: s.corsProxy }
+  return remoteAuthFor(s.spaces.find((x) => x.id === s.activeSpace))
 }
 
 async function loadBoards(fs: PeepoFS): Promise<{ meta: WorkspaceMeta; boards: Record<string, Board> }> {
@@ -201,13 +227,35 @@ async function loadBoards(fs: PeepoFS): Promise<{ meta: WorkspaceMeta; boards: R
   return { meta, boards }
 }
 
+/** what the next fresh workspace is seeded with: the guide (first one ever), or an empty board with a name */
+let nextSeed: { name: string } | null = null
+
+/** delete files under assets/ that no card uses any more; true when something went */
+async function collectUnusedAssets(fs: PeepoFS, boards: Record<string, Board>): Promise<boolean> {
+  const referenced = new Set<string>()
+  for (const b of Object.values(boards)) for (const c of b.cards) if (c.type === 'asset') referenced.add(c.path)
+  const assetsDir = abs(fs, wp(ASSETS_DIR))
+  if (!(await exists(fs, assetsDir))) return false
+  let removed = false
+  for (const f of await fs.promises.readdir(assetsDir)) {
+    if (!referenced.has(`${ASSETS_DIR}/${f}`)) {
+      await fs.promises.unlink(`${assetsDir}/${f}`)
+      removed = true
+    }
+  }
+  return removed
+}
+
 async function seedWorkspace(fs: PeepoFS): Promise<void> {
   if (wsPrefix()) await mkdirp(fs, abs(fs, wsPrefix()))
   const rootId = newId()
-  const meta: WorkspaceMeta = { version: 1, name: 'peeponote', rootBoardId: rootId }
+  const seed = nextSeed
+  nextSeed = null
+  const meta: WorkspaceMeta = { version: 1, name: seed?.name ?? 'peeponote', rootBoardId: rootId }
   await writeText(fs, abs(fs, wp(WORKSPACE_FILE)), JSON.stringify(meta, null, 2))
-  // Home + the "How to use peeponote" walkthrough
-  for (const b of tutorialBoards(rootId)) await writeText(fs, abs(fs, wp(boardPath(b.id))), JSON.stringify(b, null, 2))
+  // a new top-level board starts empty; the very first one gets Home + the "How to use peeponote" walkthrough
+  const boards: Board[] = seed ? [{ id: rootId, name: seed.name, parentId: null, createdAt: new Date().toISOString(), cards: [], connectors: [] }] : tutorialBoards(rootId)
+  for (const b of boards) await writeText(fs, abs(fs, wp(boardPath(b.id))), JSON.stringify(b, null, 2))
   await writeText(fs, abs(fs, wp('.gitignore')), '.DS_Store\n')
   await writeText(fs, abs(fs, wp('README.md')), workspaceReadme())
 }
@@ -223,7 +271,7 @@ function workspaceReadme(): string {
     '',
     `This repository is a [peeponote](${PROJECT_URL}) workspace — a visual board app where every Save is a git commit.`,
     '',
-    `**Open it:** go to [${app}](${app}) → Settings → *Clone an existing peeponote repo* → paste this repository's URL.`,
+    `**Open it:** go to [${app}](${app}) → **+** next to *Boards* → *Open from GitHub* → pick this repository.`,
     '',
     '## Layout',
     '',
@@ -359,8 +407,52 @@ async function chooseWorkspace(fs: PeepoFS, found: string[], preferred: string |
 }
 
 export const useWorkspace = create<WorkspaceState>((set, get) => {
+  /** keep the open space's entry in the list up to date: its title and where it's shared */
+  function noteSpace() {
+    const id = get().spaceId
+    const st = useSettings.getState()
+    const space = st.spaces.find((x) => x.id === id)
+    if (!space) return
+    const { meta, boards, remoteUrl } = get()
+    const name = spaceTitle(meta?.name, meta ? boards[meta.rootBoardId]?.name : undefined, space.name)
+    const remote = remoteUrl ?? undefined
+    if (name !== space.name || remote !== space.remote) st.setSpaces((l) => patchSpace(l, space.id, { name, remote }))
+  }
+
+  /** leave the open space tidy: last edits written, and on a device-only board, kept as a version */
+  async function leaveSpace() {
+    await get().flush()
+    if (!get().remoteUrl) await checkpointer.now()
+    checkpointer.cancel()
+  }
+
+  /** mount a space from the list and open it; a folder that needs permission asks (we're inside a click) */
+  async function enterSpace(space: Space, ask: boolean): Promise<boolean> {
+    useSettings.getState().set({ activeSpace: space.id })
+    set({ spaceId: space.id })
+    const m = await mountSpace(space)
+    if (m.status === 'missing') {
+      set({ status: 'error', fs: null, error: `The folder of "${space.name}" can't be found on this device any more.` })
+      return false
+    }
+    if (m.status === 'needs-permission') {
+      const fs = ask ? await requestFolderPermission(m.handle).catch(() => null) : null
+      if (!fs) {
+        set({ status: 'needs-permission', pendingHandle: m.handle })
+        return false
+      }
+      await openFs(fs)
+      return true
+    }
+    await openFs(m.fs)
+    return get().status === 'ready'
+  }
+
   async function openFs(fs: PeepoFS) {
-    set({ busy: 'loading', fs, status: 'ready', error: null, viewingRef: null, viewingBoards: {} })
+    // 'booting' until the boards are read, so nothing shows the previous board's tree under this one's name
+    set({ busy: 'loading', fs, status: 'booting', error: null, meta: null, boards: {}, currentBoardId: null, viewingRef: null, viewingBoards: {}, pendingHandle: null, divergence: null, keyExpired: false, pendingSync: false })
+    undoStack.length = 0
+    redoStack.length = 0
     try {
       if (!(await repo.isRepo(fs))) {
         await repo.initRepo(fs)
@@ -385,9 +477,10 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
       if (!found.length && wsPrefix()) await mkdirp(fs, abs(fs, wsPrefix()))
       set({ wsRoot: wsPrefix(), wsCandidates: found })
       if (!(await exists(fs, abs(fs, wp(WORKSPACE_FILE))))) {
+        const fresh = nextSeed?.name
         await seedWorkspace(fs)
         await repo.stageAll(fs)
-        await repo.commit(fs, 'Welcome board', identity())
+        await repo.commit(fs, fresh ? `Started ${fresh}` : 'Welcome board', identity())
       }
       const { meta, boards } = await loadBoards(fs)
       const nav = loadNav(meta.rootBoardId, boards)
@@ -402,12 +495,18 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
         metaDirty: false,
         treeDirty: await repo.hasChanges(fs, wsPrefix(), wp(REVIEW_DIR)),
         selection: new Set(),
+        status: 'ready',
       })
       await get().refreshGit()
       await useReview.getState().load(fs)
-      // the repo we're on shows up in the "previous repos" list, with the token that opened it
-      const remote = get().remoteUrl
-      if (fs.kind === 'browser' && remote) useSettings.getState().rememberRepo({ url: remote, token: useSettings.getState().token, slot: activeSlot().name })
+      // the list remembers what this board is called and where it's shared, for when it isn't open
+      noteSpace()
+      // a board on this device only: files nobody uses any more go (nothing to undo yet at this point),
+      // and whatever was left unsaved last time becomes a version
+      if (!get().remoteUrl) {
+        if (await collectUnusedAssets(fs, get().boards)) set({ treeDirty: true })
+        if (isDirty(get())) checkpointer.poke()
+      }
     } catch (e) {
       console.error(e)
       set({ status: 'error', error: (e as Error).message })
@@ -577,7 +676,10 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
   function scheduleFlush() {
     clearTimeout(flushTimer)
     flushTimer = setTimeout(() => void get().flush(), FLUSH_MS)
+    // a board on this device only keeps versions by itself: one after a pause, or every couple of minutes of steady work
+    if (!get().remoteUrl) checkpointer.poke()
   }
+  const checkpointer = createCheckpointer(() => get().checkpoint(), { idleMs: 20_000, maxWaitMs: 120_000 })
 
   return {
     fs: null,
@@ -613,14 +715,21 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
     viewingRef: null,
     viewingBoards: {},
 
+    spaceId: null,
+
     boot: async () => {
       try {
-        const m = await mountLast()
-        if (m.status === 'needs-permission') {
-          set({ status: 'needs-permission', pendingHandle: m.handle })
-          return
+        const st = useSettings.getState()
+        // before 1.9 there was one open repo plus a list of remembered ones: make them the board list, once
+        if (!st.spaces.length || !st.activeSpace) {
+          const legacy = migrateLegacy({ activeSlot: legacyActiveSlot(), folder: await legacyFolderName(), repos: st.repos }, Date.now())
+          // a key remembered per repo that's the same as the account's key adds nothing
+          const spaces = legacy.spaces.map((x) => (x.token && x.token === st.token ? { ...x, token: undefined } : x))
+          st.set({ spaces, activeSpace: legacy.activeId })
         }
-        await openFs(m.fs)
+        const { spaces, activeSpace } = useSettings.getState()
+        const space = spaces.find((x) => x.id === activeSpace) ?? spaces[0]
+        await enterSpace(space, false)
       } catch (e) {
         set({ status: 'error', error: (e as Error).message })
       }
@@ -634,60 +743,167 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
       else toast.err('Folder access denied', 'peepoSad')
     },
 
-    switchToFolder: async () => {
-      const fs = await pickFolder()
-      if (!fs) return
-      await openFs(fs)
-      toast.ok(`Mounted folder. Real .git on disk now.`, 'peepoPog')
+    openSpace: async (id) => {
+      const space = useSettings.getState().spaces.find((x) => x.id === id)
+      if (!space) return false
+      if (id === get().spaceId && get().status === 'ready') return true
+      if (get().status === 'ready') await leaveSpace()
+      return enterSpace(space, true)
     },
 
-    switchToBrowser: async () => {
-      const fs = await useBrowserStorage()
-      await openFs(fs)
-      toast.ok('Using browser storage', 'peepoSit')
+    createSpace: async (name) => {
+      const st = useSettings.getState()
+      const space = newBrowserSpace(uniqueName(st.spaces, name), newId(), Date.now())
+      st.setSpaces((l) => upsertSpace(l, space))
+      if (get().status === 'ready') await leaveSpace()
+      nextSeed = { name: space.name }
+      const ok = await enterSpace(space, false)
+      nextSeed = null
+      return ok ? space.id : null
     },
 
-    cloneInto: async (url) => {
-      const fs = get().fs
-      if (!fs) return
-      set({ busy: 'cloning' })
+    addFolderSpace: async () => {
+      const handleKey = `folder:${newId()}`
+      const picked = await pickFolder(handleKey)
+      if (!picked) return false
+      const space: Space = { id: handleKey, name: picked.name, store: { kind: 'folder', handleKey }, addedAt: Date.now() }
+      useSettings.getState().setSpaces((l) => upsertSpace(l, space))
+      if (get().status === 'ready') await leaveSpace()
+      nextSeed = { name: picked.name }
+      useSettings.getState().set({ activeSpace: space.id })
+      set({ spaceId: space.id })
+      await openFs(picked.fs)
+      nextSeed = null
+      return get().status === 'ready'
+    },
+
+    openRemote: async (url, token) => {
+      const u = url.trim()
+      const st = useSettings.getState()
+      // a key typed for this one repo (another host, another account) is kept with it; otherwise the account's key
+      if (token?.trim() && !st.token) st.set({ token: token.trim() })
+      const known = spaceForRemote(st.spaces, u)
+      if (known) return get().openSpace(known.id)
+      const slot = slotFor(u)
+      const space: Space = {
+        id: slot,
+        name: nameFromUrl(u),
+        store: { kind: 'browser', slot },
+        remote: u,
+        ...(token?.trim() && token.trim() !== useSettings.getState().token ? { token: token.trim() } : {}),
+        addedAt: Date.now(),
+      }
+      if (get().status === 'ready') await leaveSpace()
+      const fs = createBrowserFS(slot, `Browser storage · ${u.replace(/^https?:\/\//, '').replace(/\.git$/, '')}`)
+      set({ busy: 'cloning', busyDetail: 'downloading…' })
       try {
-        if (await repo.isRepo(fs)) throw new Error('This storage already has a repo. Pick an empty folder or wipe browser storage first.')
-        if (chooseTransport(url, useSettings.getState().transport) === 'api' && parseGitHubUrl(url)) await ghClone(fs, url, useSettings.getState().token, progress)
-        else await repo.clone(fs, url, remoteAuth())
-        toast.ok('Cloned!', 'peepoPog')
+        if (!(await repo.isRepo(fs))) {
+          if (chooseTransport(u, st.transport) === 'api' && parseGitHubUrl(u)) await ghClone(fs, u, remoteAuthFor(space).token, progress)
+          else await repo.clone(fs, u, remoteAuthFor(space))
+        }
+        useSettings.getState().setSpaces((l) => upsertSpace(l, space))
+        useSettings.getState().set({ activeSpace: space.id })
+        set({ spaceId: space.id, busy: null, busyDetail: null })
         await openFs(fs)
+        if (!sameRemote(await repo.getRemoteUrl(fs), u)) await get().setRemote(u)
+        noteSpace()
+        toast.ok(`Opened ${space.name}.`, 'peepoPog')
+        return true
       } catch (e) {
-        toast.fail('Clone failed', e, { url, transport: chooseTransport(url, useSettings.getState().transport) })
+        // the half-downloaded copy goes; the board that was open comes back
+        await forgetSpaceStorage(space).catch(() => {})
+        toast.fail('Could not open it', e, { url: u })
+        const back = useSettings.getState().spaces.find((x) => x.id === useSettings.getState().activeSpace)
+        if (back && get().status !== 'ready') await enterSpace(back, false)
+        else if (back && get().fs?.label !== fs.label) set({ spaceId: back.id })
+        return false
       } finally {
         set({ busy: null, busyDetail: null })
       }
     },
 
-    switchRepo: async (url, token) => {
-      const u = url.trim()
-      await get().flush()
-      const slot = slotFor(u)
-      const label = `Browser storage · ${u.replace(/^https?:\/\//, '').replace(/\.git$/, '')}`
-      useSettings.getState().set({ token })
-      useSettings.getState().rememberRepo({ url: u, token, slot })
-      const fs = await useBrowserStorage({ name: slot, label })
-      set({ busy: 'cloning' })
-      try {
-        if (!(await repo.isRepo(fs))) {
-          if (chooseTransport(u, useSettings.getState().transport) === 'api' && parseGitHubUrl(u)) await ghClone(fs, u, token, progress)
-          else await repo.clone(fs, u, remoteAuth())
+    forgetSpace: async (id) => {
+      const st = useSettings.getState()
+      const space = st.spaces.find((x) => x.id === id)
+      if (!space) return
+      if (id === get().spaceId) {
+        // step onto another board first (or a fresh one, when this was the last)
+        checkpointer.cancel()
+        clearTimeout(flushTimer)
+        set({ dirtyBoards: new Set(), deletedBoards: new Set(), metaDirty: false })
+        const other = st.spaces.find((x) => x.id !== id)
+        if (other) await enterSpace(other, false)
+        else {
+          const fresh = newBrowserSpace('My boards', newId(), Date.now())
+          useSettings.getState().setSpaces((l) => upsertSpace(l, fresh))
+          nextSeed = { name: fresh.name }
+          await enterSpace(fresh, false)
+          nextSeed = null
         }
-        set({ busy: null, busyDetail: null })
-        await openFs(fs)
-        if ((await repo.getRemoteUrl(fs)) !== u) await get().setRemote(u)
-        toast.ok(`Opened ${label.replace('Browser storage · ', '')}`, 'peepoPog')
-        return true
+      }
+      useSettings.getState().setSpaces((l) => removeSpace(l, id))
+      await forgetSpaceStorage(space).catch((e) => console.warn('peeponote: could not clear storage', e))
+    },
+
+    renameSpace: (name) => {
+      const { meta, boards } = get()
+      const n = name.trim()
+      if (!meta || !n || get().viewingRef) return
+      get().updateMeta({ name: n })
+      if (boards[meta.rootBoardId] && boards[meta.rootBoardId].name !== n) get().renameBoard(meta.rootBoardId, n)
+      noteSpace()
+    },
+
+    connectRemote: async (url) => {
+      const fs = get().fs
+      const u = url.trim()
+      if (!fs || !u) return 'Nothing to connect.'
+      if (get().remoteUrl) return 'This board is already shared.'
+      await get().flush()
+      await checkpointer.now()
+      checkpointer.cancel()
+      // only an empty repo: joining two unrelated histories would make a mess of both
+      set({ busy: 'syncing', busyDetail: 'checking the repo…' })
+      try {
+        if (await remoteHasContent(u, remoteAuth(), chooseTransport(u, useSettings.getState().transport)))
+          return 'That repo already has something in it. Pick an empty one, or open it as its own board.'
       } catch (e) {
-        toast.fail('Could not open the repo', e, { url: u })
-        return false
+        return `Could not reach it: ${(e as Error).message}`
       } finally {
         set({ busy: null, busyDetail: null })
+      }
+      await get().setRemote(u)
+      noteSpace()
+      await get().refreshAccess(true)
+      // whatever wasn't a version yet becomes one, so everything goes out
+      if (isDirty(get())) await get().save()
+      else await get().sync({ silent: true })
+      return null
+    },
+
+    disconnectRemote: async () => {
+      await get().flush()
+      await get().setRemote('')
+      set({ pendingSync: false, keyExpired: false, divergence: null })
+      noteSpace()
+      await get().refreshAccess(true)
+      if (isDirty(get())) checkpointer.poke()
+    },
+
+    checkpoint: async () => {
+      const fs = get().fs
+      if (!fs || get().remoteUrl || get().viewingRef || get().busy || get().status !== 'ready') return
+      await get().flush()
+      if (!isDirty(get())) return
+      const before = get().boards
+      try {
+        const changes = await repo.stageAll(fs, wsPrefix(), wp(REVIEW_DIR))
+        if (changes.added.length + changes.modified.length + changes.deleted.length > 0) await repo.commit(fs, defaultMessage(changes), identity())
+        // only what was written is a version now: an edit that landed meanwhile stays unsaved and pokes again
+        if (get().boards === before && !selectUnwritten(get())) set({ assetsTouched: false, treeDirty: false, metaDirty: false })
+        await get().refreshGit()
+      } catch (e) {
+        console.warn('peeponote: could not keep a version', e)
       }
     },
 
@@ -1051,35 +1267,37 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
       }
       const fs = get().fs
       if (!fs || get().viewingRef) return false
+      if (!get().remoteUrl) {
+        // on this device only, saving is automatic: ⌘S just doesn't wait for the pause
+        await checkpointer.now()
+        await get().checkpoint()
+        toast.ok('Saved on this device.', 'peepoClap')
+        return true
+      }
       if (!isDirty(get())) {
-        toast.info('Nothing to save.', 'peepoSit')
+        if (get().pendingSync) {
+          await get().sync()
+          return true
+        }
+        toast.info('Nothing new to share.', 'peepoSit')
         return false
       }
       set({ busy: 'saving' })
       try {
         await get().flush()
-        const boards = get().boards
-        // garbage-collect unreferenced assets
-        const referenced = new Set<string>()
-        for (const b of Object.values(boards)) for (const c of b.cards) if (c.type === 'asset') referenced.add(c.path)
-        const assetsDir = abs(fs, wp(ASSETS_DIR))
-        if (await exists(fs, assetsDir)) {
-          for (const f of await fs.promises.readdir(assetsDir)) {
-            if (!referenced.has(`${ASSETS_DIR}/${f}`)) await fs.promises.unlink(`${assetsDir}/${f}`)
-          }
-        }
+        await collectUnusedAssets(fs, get().boards)
         const changes = await repo.stageAll(fs, wsPrefix(), wp(REVIEW_DIR))
         const n = changes.added.length + changes.modified.length + changes.deleted.length
         if (n === 0) {
           set({ dirtyBoards: new Set(), deletedBoards: new Set(), assetsTouched: false, metaDirty: false, treeDirty: false })
-          toast.info('No changes in the tree.', 'peepoSit')
+          toast.info('Nothing changed.', 'peepoSit')
           return false
         }
         const msg = message?.trim() || defaultMessage(changes)
         await repo.commit(fs, msg, identity())
         set({ dirtyBoards: new Set(), deletedBoards: new Set(), assetsTouched: false, metaDirty: false, treeDirty: false })
         await get().refreshGit()
-        toast.ok(`Committed: ${msg}`, 'peepoClap')
+        if (!useSettings.getState().token) toast.ok('Saved.', 'peepoClap')
         // a save also syncs when a remote is set up: pull others' work, merge if needed, push
         if (get().remoteUrl && useSettings.getState().token) {
           set({ busy: null })
@@ -1105,7 +1323,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
     sync: async ({ silent } = {}) => {
       const ctx = syncCtx()
       if (!ctx) {
-        toast.err('No remote configured. Open settings.', 'monkaS')
+        toast.err('This board is not shared.', 'monkaS')
         return
       }
       const { fs } = ctx
@@ -1141,7 +1359,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
       }
       /** push; when the remote moved meanwhile (someone's auto-commit landed), fetch, combine and try again */
       const pushWithRetry = async (): Promise<boolean> => {
-        if (!ctx.auth.token) throw new Error('A token is needed to push. Add one in Settings.')
+        if (!ctx.auth.token) throw new Error('Sign in with GitHub to share.')
         for (let attempt = 0; attempt < 4; attempt++) {
           try {
             await pushRemote(ctx, progress)
@@ -1169,28 +1387,28 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
         const dirty = isDirty(get())
         switch (st.relation) {
           case 'same':
-            if (!silent) toast.info('Already in sync.', 'peepoSit')
+            if (!silent) toast.info('Up to date.', 'peepoSit')
             break
           case 'remote-empty':
           case 'ahead': {
-            if (await pushWithRetry()) toast.ok(`Pushed ${st.ahead || ''} ${st.ahead === 1 ? 'commit' : 'commits'}.`.replace('  ', ' '), 'peepoRun')
+            if (await pushWithRetry()) toast.ok('Shared.', 'peepoRun')
             break
           }
           case 'local-empty':
           case 'behind':
             if (dirty) {
               if (local && (await pullUnderDrafts(fs, local, remote!))) {
-                toast.ok(`Pulled ${st.behind} ${st.behind === 1 ? 'commit' : 'commits'} — your unsaved edits are still here.`, 'peepoGlad')
+                toast.ok("Brought in others' changes. Yours are still here.", 'peepoGlad')
               } else toast.err('Others changed a card you are editing — Save yours first, then they get combined.', 'peepoShy')
               break
             }
             progress('updating working tree…')
             await resetTo(fs, remote!)
             await reloadBoards(fs)
-            toast.ok(`Pulled ${st.behind} ${st.behind === 1 ? 'commit' : 'commits'}.`, 'peepoGlad')
+            toast.ok("Brought in others' changes.", 'peepoGlad')
             break
           case 'diverged':
-            if ((await combine(local!, remote!, st)) && (await pushWithRetry())) toast.ok(`Combined with ${get().lastCombinedWith}'s changes and pushed.`, 'peepoClap')
+            if ((await combine(local!, remote!, st)) && (await pushWithRetry())) toast.ok(`Combined with ${get().lastCombinedWith}'s changes and shared.`, 'peepoClap')
             break
         }
         await get().refreshGit()
@@ -1226,7 +1444,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
                 await mergeRemote(fs, local!, remote, 'ours', identity(), progress)
                 await reloadBoards(fs)
                 await pushRemote(ctx, progress)
-                toast.ok(`Combined with ${who}'s changes and pushed.`, 'peepoClap')
+                toast.ok(`Combined with ${who}'s changes and shared.`, 'peepoClap')
                 return
               }
             }
@@ -1243,7 +1461,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
           set({ busy: null, busyDetail: null })
           if (ok) {
             lastNotifiedRemote = remote
-            toast.ok(`${who} added changes (${st.behind} ${st.behind === 1 ? 'commit' : 'commits'}) — your unsaved edits are still here.`, 'peepoHey')
+            toast.ok(`${who} made changes. Yours are still here.`, 'peepoHey')
             return
           }
         }
@@ -1253,8 +1471,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
             lastNotifiedRemote = remote
             const who = await authorsBetween(fs, remote, local)
             toast.action(
-              isDirty(get()) ? `${who} pushed changes — Save yours to pull them in.` : `${who} pushed changes (${st.behind} ${st.behind === 1 ? 'commit' : 'commits'}).`,
-              isDirty(get()) ? 'Save' : 'Pull',
+              isDirty(get()) ? `${who} made changes. Save yours to bring theirs in.` : `${who} made changes.`,
+              isDirty(get()) ? 'Save' : 'Bring in',
               () => void (isDirty(get()) ? get().save() : get().sync()),
               'peepoShy',
             )
@@ -1267,7 +1485,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
         await resetTo(fs, remote)
         await reloadBoards(fs)
         lastNotifiedRemote = remote
-        toast.ok(`${who} added changes (${st.behind} ${st.behind === 1 ? 'commit' : 'commits'}).`, 'peepoHey')
+        toast.ok(`${who} made changes.`, 'peepoHey')
       } catch (e) {
         // background job: log, don't toast on every flaky network tick
         console.warn('auto-sync', e)
@@ -1286,7 +1504,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
         const { fs } = ctx
         if (mode === 'force-push') {
           await pushRemote(ctx, progress, true)
-          toast.ok('Remote overwritten with your version.', 'monkaS')
+          toast.ok('Shared your version over theirs.', 'monkaS')
         } else if (mode === 'take-theirs') {
           // "throw away mine" includes stray uncommitted files (e.g. drafts written to an old workspace location)
           clearTimeout(flushTimer)
@@ -1294,13 +1512,13 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
           await repo.discardWorktree(fs)
           await resetTo(fs, d.remote)
           await reloadBoards(fs)
-          toast.ok('Took the remote version. Your commits are gone from this branch.', 'FeelsOkayMan')
+          toast.ok("Took their version. Your changes since the last time you shared are gone.", 'FeelsOkayMan')
         } else {
           const r = await mergeRemote(fs, d.local, d.remote, mode === 'merge-ours' ? 'ours' : 'theirs', identity(), progress)
           await reloadBoards(fs)
           await pushRemote(ctx, progress)
           toast.ok(
-            `Merged${r.files ? ` ${r.files} file${r.files === 1 ? '' : 's'}` : ''}${r.conflicts ? `, ${r.conflicts} conflict${r.conflicts === 1 ? '' : 's'} resolved` : ''} and pushed.`,
+            `Combined${r.conflicts ? `, ${r.conflicts} clash${r.conflicts === 1 ? '' : 'es'} settled,` : ''} and shared.`,
             'peepoClap',
           )
         }
@@ -1403,7 +1621,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
           currentBoardId: cur && boards[cur] ? cur : meta && boards[meta.rootBoardId] ? meta.rootBoardId : Object.keys(boards)[0] ?? cur,
         })
       } catch (e) {
-        toast.fail('Could not load commit', e, { commit: oid })
+        toast.fail('Could not open that version', e, { commit: oid })
       } finally {
         set({ busy: null })
       }
@@ -1475,11 +1693,10 @@ function mergeStyle<T extends object>(cur: T | undefined, patch: Partial<T>): T 
 }
 
 function defaultMessage(c: repo.ChangeSummary) {
-  const parts: string[] = []
-  if (c.added.length) parts.push(`add ${c.added.length}`)
-  if (c.modified.length) parts.push(`update ${c.modified.length}`)
-  if (c.deleted.length) parts.push(`remove ${c.deleted.length}`)
-  return `Save: ${parts.join(', ')} file${c.added.length + c.modified.length + c.deleted.length === 1 ? '' : 's'}`
+  const names: Record<string, string> = {}
+  const { boards, meta } = useWorkspace.getState()
+  for (const b of Object.values(boards)) names[b.id] = b.parentId ? b.name : spaceTitle(meta?.name, b.name, b.name)
+  return versionTitle(c, names)
 }
 
 /** Boards as currently displayed (live or historical) */

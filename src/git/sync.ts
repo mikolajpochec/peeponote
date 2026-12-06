@@ -68,6 +68,26 @@ export async function fetchRemote(ctx: SyncCtx, progress: Progress = () => {}): 
   }
 }
 
+/**
+ * Does the remote hold anything yet (any branch at all)? Asked before a board is shared there, so two unrelated
+ * histories are never joined. Touches nothing on this device.
+ */
+export async function remoteHasContent(url: string, auth: RemoteAuth, transport: Transport): Promise<boolean> {
+  if (transport === 'api') {
+    const gh = parseGitHubUrl(url)
+    if (!gh) throw new Error('Not a GitHub address.')
+    const headers: Record<string, string> = { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }
+    if (auth.token.trim()) headers.Authorization = `Bearer ${auth.token.trim()}`
+    const res = await fetch(`https://api.github.com/repos/${gh.owner}/${gh.repo}/git/matching-refs/heads`, { headers })
+    if (res.status === 409) return false // "Git Repository is empty"
+    if (!res.ok) throw new Error(res.status === 404 ? 'GitHub cannot find that repo with this account.' : `GitHub answered ${res.status}.`)
+    return ((await res.json()) as unknown[]).length > 0
+  }
+  // protocol v1: a v2 server only lists its branches when asked separately
+  const info = await git.getRemoteInfo2({ http, url, protocolVersion: 1, ...authFor(auth) })
+  return (info.refs ?? []).length > 0
+}
+
 export async function pushRemote(ctx: SyncCtx, progress: Progress = () => {}, force = false): Promise<void> {
   const { fs } = ctx
   const branch = await currentBranch(fs)
@@ -76,9 +96,17 @@ export async function pushRemote(ctx: SyncCtx, progress: Progress = () => {}, fo
     return
   }
   progress('pushing…')
-  const res = await git.push({ fs, http, dir: fs.dir, remote: 'origin', ref: branch, remoteRef: branch, force, ...authFor(ctx.auth) })
+  // "someone pushed since your fetch" comes back in several wordings, as a result or as a thrown GitPushError
+  const movedOn = (m: string) => /not.*fast.?forward|rejected|fetch first|incorrect old value|failed to update ref/i.test(m)
+  let res
+  try {
+    res = await git.push({ fs, http, dir: fs.dir, remote: 'origin', ref: branch, remoteRef: branch, force, ...authFor(ctx.auth) })
+  } catch (e) {
+    if (movedOn((e as Error).message ?? '')) throw new NotFastForwardError()
+    throw e
+  }
   if (!res.ok) {
-    if (/not.*fast.?forward|rejected|fetch first/i.test(res.error ?? '')) throw new NotFastForwardError()
+    if (movedOn(res.error ?? '')) throw new NotFastForwardError()
     throw new Error(res.error || 'push rejected')
   }
 }

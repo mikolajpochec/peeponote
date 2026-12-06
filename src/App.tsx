@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Canvas } from './canvas/Canvas'
-import { selectBoards, selectDirty, selectUnwritten, useWorkspace } from './store/workspace'
+import { selectBoards, selectUnwritten, useWorkspace } from './store/workspace'
 import { Sidebar } from './ui/Sidebar'
 import { TopBar } from './ui/TopBar'
 import { HistoryPanel } from './ui/HistoryPanel'
@@ -32,6 +32,7 @@ import { applyTheme, resolveTheme } from './theme/themes'
 import { useIsMobile } from './canvas/touch'
 import { APP_VERSION } from './version'
 import { openLink, parseLink, reflectBoardInHash } from './nav/links'
+import { OpenRemoteDialog, ShareDialog } from './ui/GitHubDialogs'
 
 export default function App() {
   const status = useWorkspace((s) => s.status)
@@ -208,43 +209,54 @@ export default function App() {
     return () => window.removeEventListener('beforeunload', onBeforeUnload)
   }, [])
 
-  // not ready yet (or the folder is gone): the boot screen, but Settings and toasts must still work from here
-  if (status !== 'ready')
-    return (
-      <>
-        <BootScreen onOpenSettings={() => setShowSettings(true)} />
-        {showSettings && <SettingsDialog onClose={() => setShowSettings(false)} />}
-        <ErrorDialog />
-        <Toasts />
-      </>
+  const sidebar = mobile ? (
+    showSidebar && (
+      <div className="fixed inset-0 z-40 flex" onClick={() => setShowSidebar(false)}>
+        <div className="h-full shadow-2xl shadow-black/60" onClick={(e) => e.stopPropagation()}>
+          <Sidebar onOpenSettings={() => setShowSettings(true)} onNavigate={() => setShowSidebar(false)} onClose={() => setShowSidebar(false)} />
+        </div>
+        <div className="flex-1 bg-black/50" />
+      </div>
     )
+  ) : (
+    <Sidebar onOpenSettings={() => setShowSettings(true)} />
+  )
+  const shared = (
+    <>
+      {showSettings && <SettingsDialog onClose={() => setShowSettings(false)} />}
+      <ShareDialog />
+      <OpenRemoteDialog />
+      <ConfirmDialog />
+      <ErrorDialog />
+      <Toasts />
+    </>
+  )
 
-  if (access === 'locked')
+  // the very first start: nothing to list yet
+  if (status === 'booting' && !useSettings.getState().spaces.length) return <BootScreen onOpenSettings={() => setShowSettings(true)} />
+
+  // a board that can't open (yet): the list stays, so another board is one click away
+  if (status !== 'ready' || access === 'locked')
     return (
-      <>
-        <LockedScreen onOpenSettings={() => setShowSettings(true)} />
+      <div className="flex h-full w-full">
+        {sidebar}
+        <div className="relative min-w-0 flex-1">
+          {mobile && (
+            <button onClick={() => setShowSidebar(true)} className="absolute left-2 top-2 z-10 flex h-9 w-9 items-center justify-center rounded-md text-lg hover:bg-(--hover-strong)" aria-label="Boards">
+              ☰
+            </button>
+          )}
+          {status !== 'ready' ? <BootScreen onOpenSettings={() => setShowSettings(true)} /> : <LockedScreen onOpenSettings={() => setShowSettings(true)} />}
+        </div>
         {signIn && <SignInDialog onClose={() => setSignIn(false)} />}
-        {showSettings && <SettingsDialog onClose={() => setShowSettings(false)} />}
         <NewKeyDialog />
-        <ErrorDialog />
-        <Toasts />
-      </>
+        {shared}
+      </div>
     )
 
   return (
     <div className="flex h-full w-full">
-      {mobile ? (
-        showSidebar && (
-          <div className="fixed inset-0 z-40 flex" onClick={() => setShowSidebar(false)}>
-            <div className="h-full shadow-2xl shadow-black/60" onClick={(e) => e.stopPropagation()}>
-              <Sidebar onOpenSettings={() => setShowSettings(true)} onNavigate={() => setShowSidebar(false)} onClose={() => setShowSidebar(false)} />
-            </div>
-            <div className="flex-1 bg-black/50" />
-          </div>
-        )
-      ) : (
-        <Sidebar onOpenSettings={() => setShowSettings(true)} />
-      )}
+      {sidebar}
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar
           onToggleHistory={() => {
@@ -264,7 +276,7 @@ export default function App() {
             ) : (
               <div className="flex h-full items-center justify-center text-frog-200/60">Board not found</div>
             )}
-            {viewingRef ? <HistoryBanner /> : <UncommittedBanner />}
+            {viewingRef && <HistoryBanner />}
             {busy && busy !== 'saving' && (
               <div className="pointer-events-none absolute bottom-14 right-3 flex justify-end max-md:bottom-24">
                 <div className="flex items-center gap-2 rounded-full bg-swamp-600/90 px-3 py-1 text-sm shadow">
@@ -278,7 +290,6 @@ export default function App() {
           {notifOpen && <NotificationsPanel onClose={() => setNotifOpen(false)} mobile={mobile} />}
         </div>
       </div>
-      {showSettings && <SettingsDialog onClose={() => setShowSettings(false)} />}
       {showOnboarding && <Onboarding onFinish={() => setShowOnboarding(false)} />}
       <RequestReviewDialog />
       <ThreadDialog />
@@ -287,35 +298,8 @@ export default function App() {
       <SyncDialog />
       {changelog && <ChangelogDialog mode={changelog.mode} onClose={() => setChangelog(null)} />}
       {askPlugins && <PluginsIntroDialog onClose={() => setPluginsClosed(true)} />}
-      <ConfirmDialog />
       <PropertiesDialog />
-      <ErrorDialog />
-      <Toasts />
-    </div>
-  )
-}
-
-function UncommittedBanner() {
-  const dirty = useWorkspace(selectDirty)
-  const busy = useWorkspace((s) => s.busy)
-  const save = useWorkspace((s) => s.save)
-  if (!dirty) return null
-  return (
-    <div className="pointer-events-none absolute inset-x-2 bottom-4 flex justify-center max-md:bottom-20">
-      <div className="pointer-events-auto flex items-center justify-center gap-3 rounded-xl border border-amber-400/30 bg-swamp-900/90 px-4 py-2 text-sm text-amber-100 shadow-lg backdrop-blur">
-        <Peepo name="peepoShy" size={24} />
-        <span>
-          <span className="max-md:hidden">Commit to make these changes visible for other people</span>
-          <span className="md:hidden">Unsaved changes</span>
-        </span>
-        <button
-          onClick={() => save()}
-          disabled={!!busy}
-          className="rounded-md bg-frog-500 px-2.5 py-1 font-bold text-white hover:bg-frog-400 disabled:opacity-40"
-        >
-          Save
-        </button>
-      </div>
+      {shared}
     </div>
   )
 }
@@ -324,23 +308,24 @@ function HistoryBanner() {
   const viewingRef = useWorkspace((s) => s.viewingRef)
   const viewCommit = useWorkspace((s) => s.viewCommit)
   const restoreCommit = useWorkspace((s) => s.restoreCommit)
+  const when = useWorkspace((s) => s.commits.find((c) => c.oid === s.viewingRef)?.commit.author.timestamp)
   return (
     <div className="absolute inset-x-2 bottom-4 flex justify-center">
       <div className="flex flex-wrap items-center justify-center gap-3 rounded-xl border border-amber-400/40 bg-amber-900/80 px-4 py-2 text-sm text-amber-100 shadow-lg backdrop-blur">
         <Peepo name="monkaS" size={24} />
         <span>
-          Viewing commit <code className="font-mono">{viewingRef?.slice(0, 7)}</code> — read only
+          <span title={viewingRef ?? undefined}>The version from {when ? new Date(when * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'earlier'}</span>: look, don't touch
         </span>
         <button onClick={() => viewCommit(null)} className="rounded-md bg-(--hover-strong) px-2 py-1 font-semibold hover:bg-(--hover-strong)">
           Back to now
         </button>
         <button
           onClick={() => {
-            if (confirm('Reset the board to this commit? Later commits will be dropped from this branch.')) restoreCommit(viewingRef!)
+            if (confirm('Go back to this version? Everything after it is dropped.')) restoreCommit(viewingRef!)
           }}
           className="rounded-md bg-amber-500 px-2 py-1 font-semibold text-black hover:bg-amber-400"
         >
-          Restore this version
+          Go back to this version
         </button>
       </div>
     </div>

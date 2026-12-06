@@ -1,52 +1,46 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { kbd, MOD } from './keys'
-import { revealFolder, supportsFolderAccess } from '../fs'
-import { wipeBrowserFS } from '../fs/lightning'
+import { revealFolder } from '../fs'
 import { DEFAULT_CORS_PROXY } from '../git/repo'
-import { TokenHelp } from './TokenHelp'
 import { useSettings } from '../store/settings'
-import { useWorkspace } from '../store/workspace'
+import { selectBoards, useWorkspace } from '../store/workspace'
 import { toast } from '../store/toast'
-import { clearAssetCache } from '../cards/useAssetUrl'
 import { exportRepoZip } from '../git/exportZip'
 import { Peepo } from './Peepo'
 import { LOOK_LIST, LOOKS } from '../theme/themes'
 import { Glyph, type GlyphRole } from '../theme/glyphs'
 import { peepoSrc, type PeepoName } from '../theme/peepos'
 import { confirm } from './confirm'
-import { ChangeRepoDialog } from './ChangeRepoDialog'
 import { useReview } from '../store/review'
 import { Avatar } from '../review/Avatar'
 import { usePeople } from '../review/people'
 import { openChangelog } from './ChangelogDialog'
 import { APP_VERSION, latestRelease } from '../version'
 import { PluginPicker } from './PluginPicker'
-import { checkToken } from '../git/ghAccount'
-import { identityOf } from './KeyForm'
+import { spaceTitle } from '../spaces/spaces'
+import { openShare } from './dialogs'
+import { shortRepo } from './GitHubDialogs'
 
 const field = 'w-full rounded-md bg-swamp-700 px-2 py-1.5 text-[13px] outline-none focus:ring-1 focus:ring-frog-400 placeholder:text-frog-200/30'
 const btn = 'rounded-md bg-swamp-600 px-3 py-1.5 text-[13px] font-semibold hover:bg-swamp-500 disabled:opacity-40'
 const hint = 'text-[11px] leading-relaxed text-frog-200/50'
 
-type Tab = 'you' | 'sync' | 'board' | 'storage' | 'look' | 'plugins' | 'about'
+type Tab = 'board' | 'account' | 'look' | 'plugins' | 'about'
 const TABS: { id: Tab; title: string; icon: string }[] = [
-  { id: 'you', title: 'You', icon: '🙂' },
-  { id: 'sync', title: 'Sync', icon: '☁️' },
-  { id: 'board', title: 'Workspace', icon: '🗂' },
-  { id: 'storage', title: 'Storage', icon: '💾' },
+  { id: 'board', title: 'Board', icon: '🗂' },
+  { id: 'account', title: 'Account', icon: '🙂' },
   { id: 'look', title: 'Look', icon: '🎨' },
   { id: 'plugins', title: 'Plugins', icon: '🧩' },
   { id: 'about', title: 'About', icon: 'ⓘ' },
 ]
 
 /**
- * Settings, one tab per question: "how do I share?" (Sync), "what's in this repo?" (Workspace),
- * "where does it live on this machine?" (Storage), "how does it look?" (Look). Rarely-needed knobs sit
- * behind an "Advanced" fold so the first screen is just remote + token + your name.
+ * Settings, one tab per question: "what about this board?" (Board), "who am I?" (Account), "how does it look?"
+ * (Look). How and where things are stored, and how they travel, is folded away under Advanced: it works by itself.
  */
 export function SettingsDialog({ onClose }: { onClose: () => void }) {
-  const remoteUrl = useWorkspace((s) => s.remoteUrl)
-  const [tab, setTab] = useState<Tab>(() => (remoteUrl ? 'you' : 'sync'))
+  const ready = useWorkspace((s) => s.status === 'ready')
+  const [tab, setTab] = useState<Tab>(() => (ready ? 'board' : 'account'))
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
@@ -60,7 +54,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
         <div className="flex items-center gap-3 px-5 pt-4">
           <Peepo name="peepoShy" size={36} />
           <div className="flex-1 text-xl font-black">Settings</div>
-          <button onClick={onClose} className="text-frog-200/60 hover:text-white max-md:-mr-2 max-md:h-9 max-md:w-9">
+          <button onClick={onClose} className="text-frog-200/60 hover:text-white max-md:-mr-2 max-md:h-9 max-md:w-9" aria-label="Close">
             ✕
           </button>
         </div>
@@ -77,19 +71,11 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
           ))}
         </div>
         <div className="min-h-0 flex-1 overflow-auto bg-swamp-700/60 p-5 scrollbar-thin">
-          {tab === 'you' && <YouTab />}
-          {tab === 'sync' && <SyncTab />}
-          {tab === 'board' && <WorkspaceTab />}
-          {tab === 'storage' && <StorageTab />}
+          {tab === 'board' && (ready ? <BoardTab /> : <p className={hint}>No board is open right now.</p>)}
+          {tab === 'account' && <AccountTab />}
           {tab === 'look' && <LookTab />}
           {tab === 'plugins' && <PluginsTab />}
-          {tab === 'about' && <AboutTab />}
-        </div>
-        <div className="flex items-center justify-end gap-3 border-t border-(--hair) px-5 py-2.5">
-          <span className="mr-auto text-[11px] text-frog-200/50 pointer-coarse:hidden">
-            {kbd('⌘S')} save · {kbd('⌘Z')} undo · {kbd('⌘0')} reset zoom · {MOD}+wheel zoom · Space+drag pans · Del deletes
-          </span>
-          <ClearSettingsButton onDone={onClose} />
+          {tab === 'about' && <AboutTab onDone={onClose} />}
         </div>
       </div>
     </div>
@@ -118,196 +104,46 @@ function Fold({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-// ---------------------------------------------------------------------------------------------- Sync
+// --------------------------------------------------------------------------------------------- Board
 
-function SyncTab() {
-  const settings = useSettings()
-  const remoteUrl = useWorkspace((s) => s.remoteUrl)
-  const setRemote = useWorkspace((s) => s.setRemote)
-  const [remote, setRemoteDraft] = useState(remoteUrl ?? '')
-  const [showToken, setShowToken] = useState(false)
-  const [changing, setChanging] = useState(false)
-  const repos = useSettings((s) => s.repos)
-  useEffect(() => setRemoteDraft(remoteUrl ?? ''), [remoteUrl])
-
-  // a key typed here takes effect when you leave the field: GitHub says whose it is, and access is asked again
-  const adopted = useRef(settings.token)
-  const adoptTypedKey = async () => {
-    const token = useSettings.getState().token.trim()
-    if (token === adopted.current.trim()) return
-    adopted.current = token
-    if (token) {
-      try {
-        const { user } = await checkToken(token)
-        useSettings.getState().set({ token, username: user.login, github: identityOf(user) })
-      } catch {
-        /* not a GitHub key (another host), offline, or mistyped: the access check below says which */
-      }
-    }
-    await useWorkspace.getState().keyRenewed()
-  }
-
-  const saveRemote = async () => {
-    await setRemote(remote)
-    toast.ok(remote ? 'Remote saved' : 'Remote removed', 'FeelsOkayMan')
-  }
-  const ready = !!remoteUrl && !!settings.token.trim()
-
-  return (
-    <>
-      <p className={`mb-4 ${hint}`}>
-        Save = commit. With a remote and a token, Save also brings in what others pushed and pushes yours.{' '}
-        {ready ? <b className="text-frog-200">Sharing is on.</b> : 'Fill in the two fields below to share boards.'}
-      </p>
-      <Row title="Repository" sub="Where the boards are shared. Everyone on the team uses the same URL.">
-        <div className="mb-2 flex items-center gap-2">
-          <button className={`${btn} shrink-0 whitespace-nowrap bg-frog-700/60 hover:bg-frog-600`} onClick={() => setChanging(true)}>
-            ⇄ Change repo…
-          </button>
-          <span className={hint}>{repos.length > 1 ? `${repos.length - 1} other repo${repos.length === 2 ? '' : 's'} remembered` : 'Open another shared repo, or go back to a previous one.'}</span>
-        </div>
-        {changing && <ChangeRepoDialog onClose={() => setChanging(false)} />}
-        <div className="flex gap-2">
-          <input
-            className={field}
-            placeholder="https://github.com/you/my-boards.git"
-            value={remote}
-            onChange={(e) => setRemoteDraft(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && remote !== (remoteUrl ?? '') && saveRemote()}
-          />
-          <button className={btn} onClick={saveRemote} disabled={remote === (remoteUrl ?? '')}>
-            Save
-          </button>
-        </div>
-      </Row>
-      <Row title="Access token">
-        <div className="grid grid-cols-[1fr_auto] gap-2">
-          <input
-            className={field}
-            type={showToken ? 'text' : 'password'}
-            placeholder="Personal access token"
-            value={settings.token}
-            onChange={(e) => settings.set({ token: e.target.value })}
-            onBlur={() => void adoptTypedKey()}
-          />
-          <button className={btn} onClick={() => setShowToken((v) => !v)}>
-            {showToken ? 'Hide' : 'Show'}
-          </button>
-        </div>
-        <TokenHelp remote={remote} className="mt-2" />
-      </Row>
-      <label className="flex items-start gap-2 text-[13px]">
-        <input type="checkbox" checked={settings.autoPull} onChange={(e) => settings.set({ autoPull: e.target.checked })} className="mt-0.5 accent-frog-500" />
-        <span>
-          Bring in others' saves automatically
-          <div className={hint}>Checked every 15 s. Their changes slide in under your unsaved edits when nothing clashes; otherwise you're asked. Off = you get a toast with a Pull button instead.</div>
-        </span>
-      </label>
-
-      <Fold title="Advanced: non-GitHub hosts, transport, proxy">
-        <Row title="Username" sub="Leave empty for GitHub. GitLab wants 'oauth2'.">
-          <input className={field} placeholder="Username" value={settings.username} onChange={(e) => settings.set({ username: e.target.value })} />
-        </Row>
-        <Row title="Transport">
-          <div className="flex flex-wrap gap-1.5">
-            {(
-              [
-                ['auto', 'Auto', 'GitHub → REST API, anything else → proxy'],
-                ['api', 'GitHub API', 'api.github.com directly, no proxy. Objects are recreated 1:1 (same commit ids).'],
-                ['proxy', 'git over HTTP', 'Standard git protocol through a CORS proxy. Works with any host.'],
-              ] as const
-            ).map(([v, title, tip]) => (
-              <button
-                key={v}
-                title={tip}
-                onClick={() => settings.set({ transport: v })}
-                className={`rounded-md px-2.5 py-1 text-[12px] font-semibold ring-1 ${settings.transport === v ? 'bg-frog-700/50 ring-frog-400' : 'ring-(--hair) hover:bg-(--hover)'}`}
-              >
-                {title}
-              </button>
-            ))}
-          </div>
-          <p className={`mt-1.5 ${hint}`}>
-            {settings.transport === 'proxy'
-              ? "Browsers can't reach git smart-HTTP endpoints directly (no CORS), so requests go through a proxy. The default is the public isomorphic-git demo proxy — rate limited; self-host proxy/worker.ts for real use."
-              : 'GitHub remotes talk to api.github.com directly — no third party in between. Non-GitHub hosts fall back to the proxy.'}
-          </p>
-          {settings.transport !== 'api' && (
-            <input className={`${field} mt-2`} placeholder={DEFAULT_CORS_PROXY} value={settings.corsProxy} onChange={(e) => settings.set({ corsProxy: e.target.value })} />
-          )}
-        </Row>
-      </Fold>
-    </>
-  )
-}
-
-function YouTab() {
-  const settings = useSettings()
-  const identity = useReview((s) => s.identity)
-  const access = useWorkspace((s) => s.access)
-  const remoteUrl = useWorkspace((s) => s.remoteUrl)
-  const open = () => window.dispatchEvent(new CustomEvent('peeponote:identify'))
-  if (identity.kind === 'github') {
-    return (
-      <>
-        <p className={`mb-4 ${hint}`}>Who you are here: your GitHub account. It signs your saves, your comments and your reviews.</p>
-        <Row title="Signed in" sub="Name, email and picture come from GitHub. What you may do with a repo comes from GitHub too.">
-          <div className="flex items-center gap-3 rounded-lg bg-swamp-800/60 p-2">
-            <Avatar person={identity.account} size={36} />
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-[13px] font-bold">{identity.account.name}</div>
-              <div className="truncate text-[11px] text-frog-200/60">@{identity.account.login}</div>
-            </div>
-            <button className={btn} onClick={open}>
-              Manage…
-            </button>
-          </div>
-        </Row>
-        {remoteUrl && (
-          <Row title="On this repo" sub="GitHub decides: collaborators with write access edit and comment, everyone else reads.">
-            <div className="text-[13px] font-semibold">
-              {access === 'write' ? '✎ You can edit and comment here' : access === 'read' ? '🔒 Read only: you are not a collaborator on this repo' : '🔒 No access to this repo'}
-            </div>
-          </Row>
-        )}
-      </>
-    )
-  }
-  return (
-    <>
-      <p className={`mb-4 ${hint}`}>You are a guest: boards can be read, nothing can be written. Everything else needs a GitHub account.</p>
-      <Row title="Sign in" sub="Your GitHub account is your identity: saves are yours, comments carry your login, and the repo's own permissions decide what you may change.">
-        <button className={`${btn} bg-frog-700/60 hover:bg-frog-600`} onClick={open}>
-          Sign in with GitHub
-        </button>
-      </Row>
-      <Row title="Your name on commits" sub="Used for saves made while signed out (a workspace that lives only in this browser).">
-        <div className="grid grid-cols-2 gap-2">
-          <input className={field} placeholder="Name" value={settings.authorName} onChange={(e) => settings.set({ authorName: e.target.value })} />
-          <input className={field} placeholder="email@example.com" value={settings.authorEmail} onChange={(e) => settings.set({ authorEmail: e.target.value })} />
-        </div>
-      </Row>
-    </>
-  )
-}
-
-// ----------------------------------------------------------------------------------------- Workspace
-
-function WorkspaceTab() {
+/** the open top-level board: its name, where it lives, how it behaves; everything technical under Advanced */
+function BoardTab() {
   const meta = useWorkspace((s) => s.meta)
-  const wsRoot = useWorkspace((s) => s.wsRoot)
-  const wsCandidates = useWorkspace((s) => s.wsCandidates)
-  const setWsRoot = useWorkspace((s) => s.setWsRoot)
-  const updateMeta = useWorkspace((s) => s.updateMeta)
+  const boards = useWorkspace(selectBoards)
+  const remoteUrl = useWorkspace((s) => s.remoteUrl)
   const viewingRef = useWorkspace((s) => s.viewingRef)
+  const updateMeta = useWorkspace((s) => s.updateMeta)
+  const renameSpace = useWorkspace((s) => s.renameSpace)
+  const space = useSettings((s) => s.spaces.find((x) => x.id === s.activeSpace))
+  const title = spaceTitle(meta?.name, meta ? boards[meta.rootBoardId]?.name : undefined, space?.name ?? '')
+  const [name, setName] = useState(title)
+  useEffect(() => setName(title), [title])
   const locked = !meta || !!viewingRef
+
   return (
     <>
-      <p className={`mb-4 ${hint}`}>
-        These live in <code>peeponote.json</code> inside the repo — saved and shared with everyone who opens it.
-      </p>
-      <Row title="Workspace name">
-        <input className={field} placeholder="peeponote" value={meta?.name ?? ''} disabled={locked} onChange={(e) => updateMeta({ name: e.target.value })} />
+      <p className={`mb-4 ${hint}`}>For {title || 'this board'} and every board inside it.{remoteUrl ? ' Shared with everyone who opens it on GitHub.' : ''}</p>
+      <Row title="Name">
+        <input
+          className={field}
+          value={name}
+          disabled={locked}
+          onChange={(e) => setName(e.target.value)}
+          onBlur={() => name.trim() && name !== title && renameSpace(name)}
+          onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+        />
+      </Row>
+      <Row title="Kept">
+        <div className="flex items-center gap-3 rounded-lg bg-swamp-800/60 p-2">
+          <span className="text-lg">{remoteUrl ? '☁️' : space?.store.kind === 'folder' ? '📁' : '💾'}</span>
+          <div className="min-w-0 flex-1 text-[13px]">
+            <div className="truncate font-semibold">{remoteUrl ? `On GitHub: ${shortRepo(remoteUrl)}` : space?.store.kind === 'folder' ? `In the folder ${space.name}` : 'On this device only'}</div>
+            <div className={hint}>{remoteUrl ? 'Save shares your changes.' : 'Saved by itself. History keeps earlier versions.'}</div>
+          </div>
+          <button className={`${btn} shrink-0`} onClick={openShare}>
+            {remoteUrl ? 'On GitHub…' : 'Share on GitHub…'}
+          </button>
+        </div>
       </Row>
       <label className="mb-4 flex items-center gap-2 text-[13px]">
         <input
@@ -319,43 +155,168 @@ function WorkspaceTab() {
         />
         Snap cards to the dot grid (move and resize)
       </label>
-      <label className="mb-4 flex items-start gap-2 text-[13px]">
-        <input
-          type="checkbox"
-          checked={!!meta?.settings?.review?.authorOnlyClose}
-          disabled={locked}
-          onChange={(e) => updateMeta({ settings: { ...meta?.settings, review: { authorOnlyClose: e.target.checked } } })}
-          className="mt-0.5 accent-frog-500"
-        />
-        <span>
-          Only authors may resolve threads and close reviews
-          <div className={hint}>Off (default): anyone can resolve a thread or close a review. On: only the comment's author resolves it and only the person who asked closes the review.</div>
-        </span>
-      </label>
-      <PeopleRow locked={locked} />
+      {remoteUrl && (
+        <>
+          <label className="mb-4 flex items-start gap-2 text-[13px]">
+            <input
+              type="checkbox"
+              checked={!!meta?.settings?.review?.authorOnlyClose}
+              disabled={locked}
+              onChange={(e) => updateMeta({ settings: { ...meta?.settings, review: { authorOnlyClose: e.target.checked } } })}
+              className="mt-0.5 accent-frog-500"
+            />
+            <span>
+              Only authors may resolve threads and close reviews
+              <div className={hint}>Off: anyone can resolve a thread or close a review. On: only the comment's author resolves it and only the person who asked closes the review.</div>
+            </span>
+          </label>
+          <PeopleRow locked={locked} />
+        </>
+      )}
+      <Fold title="Advanced">
+        <AdvancedBoard />
+      </Fold>
+    </>
+  )
+}
+
+/** how the board is stored and how it travels: useful to know, never needed to get going */
+function AdvancedBoard() {
+  const settings = useSettings()
+  const fs = useWorkspace((s) => s.fs)
+  const busy = useWorkspace((s) => s.busy)
+  const meta = useWorkspace((s) => s.meta)
+  const flush = useWorkspace((s) => s.flush)
+  const wsRoot = useWorkspace((s) => s.wsRoot)
+  const wsCandidates = useWorkspace((s) => s.wsCandidates)
+  const setWsRoot = useWorkspace((s) => s.setWsRoot)
+  const remoteUrl = useWorkspace((s) => s.remoteUrl)
+  const space = useSettings((s) => s.spaces.find((x) => x.id === s.activeSpace))
+  const [zipping, setZipping] = useState(false)
+  return (
+    <>
       <Row
-        title="Folder in the repo"
+        title="Storage"
         sub={
           <>
-            Boards live where <code>peeponote.json</code> is — the repo root or any subfolder of a monorepo (found automatically, up to 4 levels deep).
+            Every board is a git repository: History is its log, and a shared board is a GitHub repo. {fs?.kind === 'folder' ? 'This one is a real folder with a .git you can use from a terminal.' : 'This one lives in the browser (IndexedDB).'}
           </>
         }
       >
-        {wsCandidates.length > 1 ? (
-          <select value={wsRoot} onChange={(e) => void setWsRoot(e.target.value)} className={field}>
-            {wsCandidates.map((c) => (
-              <option key={c} value={c}>
-                {c ? `/${c}/` : '/ (repo root)'}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <div className="font-mono text-[13px] text-frog-100">{wsRoot ? `/${wsRoot}/` : '/ (repo root)'}</div>
-        )}
+        <div className="flex flex-wrap gap-2">
+          <button
+            className={btn}
+            disabled={!fs || !!busy || zipping}
+            onClick={async () => {
+              if (!fs) return
+              setZipping(true)
+              try {
+                await flush()
+                await exportRepoZip(fs, meta?.name)
+                toast.ok('Downloaded, with its whole history.', 'peepoPog')
+              } catch (e) {
+                toast.fail('Download failed', e)
+              } finally {
+                setZipping(false)
+              }
+            }}
+          >
+            {zipping ? '⏳ Packing…' : '🗜 Download a copy (.zip)'}
+          </button>
+          {space?.store.kind === 'folder' && (
+            <button className={btn} onClick={() => revealFolder(space).then((ok) => !ok && toast.err('The folder is gone. Remove it and add it again.'))}>
+              📁 Show the folder
+            </button>
+          )}
+        </div>
+      </Row>
+      {(wsCandidates.length > 1 || wsRoot) && (
+        <Row title="Folder in the repo" sub={<>Boards live where <code>peeponote.json</code> is: the repo root or a subfolder of a bigger repo.</>}>
+          {wsCandidates.length > 1 ? (
+            <select value={wsRoot} onChange={(e) => void setWsRoot(e.target.value)} className={field}>
+              {wsCandidates.map((c) => (
+                <option key={c} value={c}>
+                  {c ? `/${c}/` : '/ (repo root)'}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <div className="font-mono text-[13px] text-frog-100">{wsRoot ? `/${wsRoot}/` : '/ (repo root)'}</div>
+          )}
+        </Row>
+      )}
+      {remoteUrl && (
+        <Row title="Repository address">
+          <div className="break-all font-mono text-[12px] text-frog-100">{remoteUrl}</div>
+        </Row>
+      )}
+      <Row title="Connection" sub="For every shared board. Non-GitHub hosts go through a proxy; GitLab wants the username 'oauth2'.">
+        <div className="mb-2 flex flex-wrap gap-1.5">
+          {(
+            [
+              ['auto', 'Auto', 'GitHub → REST API, anything else → proxy'],
+              ['api', 'GitHub API', 'api.github.com directly, no proxy. Objects are recreated 1:1 (same commit ids).'],
+              ['proxy', 'git over HTTP', 'Standard git protocol through a CORS proxy. Works with any host.'],
+            ] as const
+          ).map(([v, title, tip]) => (
+            <button
+              key={v}
+              title={tip}
+              onClick={() => settings.set({ transport: v })}
+              className={`rounded-md px-2.5 py-1 text-[12px] font-semibold ring-1 ${settings.transport === v ? 'bg-frog-700/50 ring-frog-400' : 'ring-(--hair) hover:bg-(--hover)'}`}
+            >
+              {title}
+            </button>
+          ))}
+        </div>
+        {settings.transport !== 'api' && <input className={`${field} mb-2`} placeholder={DEFAULT_CORS_PROXY} value={settings.corsProxy} onChange={(e) => settings.set({ corsProxy: e.target.value })} />}
+        <input className={field} placeholder="Username (empty for GitHub)" value={settings.username} onChange={(e) => settings.set({ username: e.target.value })} />
       </Row>
     </>
   )
 }
+
+// ------------------------------------------------------------------------------------------- Account
+
+function AccountTab() {
+  const settings = useSettings()
+  const identity = useReview((s) => s.identity)
+  const open = () => window.dispatchEvent(new CustomEvent('peeponote:identify'))
+  return (
+    <>
+      {identity.kind === 'github' ? (
+        <Row title="GitHub" sub="Your shared boards, comments and reviews carry this account. What you may change on a shared board, GitHub decides.">
+          <div className="flex items-center gap-3 rounded-lg bg-swamp-800/60 p-2">
+            <Avatar person={identity.account} size={36} />
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-[13px] font-bold">{identity.account.name}</div>
+              <div className="truncate text-[11px] text-frog-200/60">@{identity.account.login}</div>
+            </div>
+            <button className={btn} onClick={open}>
+              Manage…
+            </button>
+          </div>
+        </Row>
+      ) : (
+        <Row title="GitHub" sub="Not needed for boards on this device. Sign in to share a board, open one someone shared, and comment.">
+          <button className={`${btn} bg-frog-700/60 hover:bg-frog-600`} onClick={open}>
+            Sign in with GitHub
+          </button>
+        </Row>
+      )}
+      <Fold title="Advanced">
+        <Row title="Your name in History" sub="On boards that aren't shared, History shows this name next to each version. Shared boards use your GitHub account.">
+          <div className="grid grid-cols-2 gap-2">
+            <input className={field} placeholder="Name" value={settings.authorName} onChange={(e) => settings.set({ authorName: e.target.value })} />
+            <input className={field} placeholder="email@example.com" value={settings.authorEmail} onChange={(e) => settings.set({ authorEmail: e.target.value })} />
+          </div>
+        </Row>
+      </Fold>
+    </>
+  )
+}
+
+// ---------------------------------------------------------------------------------------------- people
 
 const EMPTY: string[] = []
 
@@ -390,106 +351,6 @@ function PeopleRow({ locked }: { locked: boolean }) {
         })}
       </div>
     </Row>
-  )
-}
-
-// ------------------------------------------------------------------------------------------- Storage
-
-function StorageTab() {
-  const fs = useWorkspace((s) => s.fs)
-  const busy = useWorkspace((s) => s.busy)
-  const meta = useWorkspace((s) => s.meta)
-  const switchToFolder = useWorkspace((s) => s.switchToFolder)
-  const switchToBrowser = useWorkspace((s) => s.switchToBrowser)
-  const cloneInto = useWorkspace((s) => s.cloneInto)
-  const flush = useWorkspace((s) => s.flush)
-  const [zipping, setZipping] = useState(false)
-  const [cloneUrl, setCloneUrl] = useState('')
-  return (
-    <>
-      <p className={`mb-4 ${hint}`}>
-        The repo on this device. Currently: <b className="text-frog-100">{fs?.label}</b>. Both options are full git repos; a folder gives you a real <code>.git</code> you can also use
-        from a terminal, browser storage lives in IndexedDB.
-      </p>
-      <Row title="Keep the repo in…">
-        <div className="flex flex-wrap gap-2">
-          <button className={btn} disabled={!supportsFolderAccess || !!busy} onClick={switchToFolder} title={supportsFolderAccess ? '' : 'Needs a Chromium browser'}>
-            📁 A folder on disk
-          </button>
-          <button className={btn} disabled={fs?.kind === 'browser' || !!busy} onClick={switchToBrowser}>
-            🧠 Browser storage
-          </button>
-        </div>
-      </Row>
-      {fs?.kind === 'folder' && (
-        <Row
-          title="Where is the folder?"
-          sub="A web app can't open Finder / Explorer directly, so this opens the system folder dialog at your folder — the path is shown there, and you can drag the folder out of it. Cancel the dialog when done."
-        >
-          <button className={btn} onClick={() => revealFolder(fs).then((ok) => !ok && toast.err('The folder handle is gone — pick the folder again.'))}>
-            🔍 Show folder location…
-          </button>
-        </Row>
-      )}
-      <Row title="Open a shared repo here" sub="Only into empty storage — wipe the browser repo or pick an empty folder first.">
-        <div className="flex gap-2">
-          <input className={field} placeholder="https://github.com/you/my-boards.git" value={cloneUrl} onChange={(e) => setCloneUrl(e.target.value)} />
-          <button
-            className={btn}
-            disabled={!cloneUrl.trim() || !!busy}
-            onClick={async () => {
-              await cloneInto(cloneUrl)
-              setCloneUrl('')
-            }}
-          >
-            Clone
-          </button>
-        </div>
-      </Row>
-      <Row title="Backup" sub={<>Includes <code>.git</code> — unzip anywhere and it's a working clone with full history.</>}>
-        <button
-          className={btn}
-          disabled={!fs || !!busy || zipping}
-          onClick={async () => {
-            if (!fs) return
-            setZipping(true)
-            try {
-              await flush()
-              await exportRepoZip(fs, meta?.name)
-              toast.ok('Zipped the whole repo.', 'peepoPog')
-            } catch (e) {
-              toast.fail('Export failed', e)
-            } finally {
-              setZipping(false)
-            }
-          }}
-        >
-          {zipping ? '⏳ Zipping…' : '🗜 Download repo as .zip'}
-        </button>
-      </Row>
-      {fs?.kind === 'browser' && (
-        <Fold title="Danger zone">
-          <button
-            className={`${btn} text-red-200 hover:bg-red-900/40`}
-            disabled={!!busy}
-            onClick={async () => {
-              const ok = await confirm({
-                title: 'Wipe the browser repo?',
-                message: 'Everything stored in this browser goes — boards, history, files. Anything not pushed to a remote is gone for good.',
-                confirmLabel: 'Wipe it',
-                danger: true,
-              })
-              if (!ok) return
-              await wipeBrowserFS()
-              clearAssetCache()
-              await switchToBrowser()
-            }}
-          >
-            🗑 Wipe browser repo
-          </button>
-        </Fold>
-      )}
-    </>
   )
 }
 
@@ -566,7 +427,7 @@ function PluginsTab() {
 // ---------------------------------------------------------------------------------------------- about
 
 /** Which version this is, what changed in it, and whether to be told next time. */
-function AboutTab() {
+function AboutTab({ onDone }: { onDone: () => void }) {
   const settings = useSettings()
   const latest = latestRelease()
   return (
@@ -586,11 +447,19 @@ function AboutTab() {
           Show what&apos;s new when a new version arrives
         </label>
       </Row>
-      <Row title="Project" sub="Boards are plain files in your git repo — nothing here needs a server.">
+      <Row title="Keyboard" sub="On a touch screen: pinch to zoom, two fingers to pan, long-press for the menu.">
+        <div className="text-[12px] leading-relaxed text-frog-100/90">
+          {kbd('⌘S')} save · {kbd('⌘Z')} undo · {kbd('⌘0')} reset zoom · {MOD}+wheel zoom · Space+drag pans · Del deletes · {kbd('⇧⌘E')} view only · {kbd('⌘,')} settings
+        </div>
+      </Row>
+      <Row title="Project" sub="Boards are plain files in a git repository. Nothing here needs a server.">
         <a href="https://github.com/mikolajpochec/peeponote" target="_blank" rel="noreferrer" className="text-[13px] font-semibold text-frog-300 underline hover:text-frog-200">
           github.com/mikolajpochec/peeponote ↗
         </a>
       </Row>
+      <div className="border-t border-(--hair) pt-3">
+        <ClearSettingsButton onDone={onDone} />
+      </div>
     </>
   )
 }
@@ -606,7 +475,7 @@ function ClearSettingsButton({ onDone }: { onDone: () => void }) {
       onClick={async () => {
         const ok = await confirm({
           title: 'Clear all settings?',
-          message: 'Token, name, theme and remembered choices in this browser are forgotten. Your boards and the repo are untouched.',
+          message: 'Your GitHub key, name, look and remembered choices in this browser are forgotten. Your boards stay, and so does the list of them.',
           confirmLabel: 'Clear settings',
           danger: true,
         })

@@ -28,7 +28,7 @@ export function LockedScreen({ onOpenSettings }: { onOpenSettings: () => void })
       <p className="max-w-md text-frog-200/80">
         {keyExpired ? (
           <>
-            Your GitHub key stopped working, so <b>{repo || 'this workspace'}</b> cannot be opened. Keys expire after a while: paste a new one and you are back in.
+            Your GitHub key stopped working, so <b>{repo || 'this board'}</b> can't be opened. Keys expire after a while: paste a new one and you are back in.
           </>
         ) : signedIn ? (
           <>
@@ -36,7 +36,7 @@ export function LockedScreen({ onOpenSettings }: { onOpenSettings: () => void })
           </>
         ) : (
           <>
-            <b>{repo || 'This workspace'}</b> is kept in a private repository. Sign in with the GitHub account that has access to it.
+            <b>{repo || 'This board'}</b> is kept in a private repository. Sign in with the GitHub account that has access to it.
           </>
         )}
       </p>
@@ -56,7 +56,7 @@ export function LockedScreen({ onOpenSettings }: { onOpenSettings: () => void })
           Try again
         </button>
         <button className={quiet} onClick={onOpenSettings}>
-          Open another repo
+          Settings
         </button>
       </div>
       {signedIn && !keyExpired && (

@@ -1,10 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
 export type MenuItem =
   | { kind: 'sep' }
   | { kind: 'item'; label: string; shortcut?: string; icon?: string; disabled?: boolean; danger?: boolean; onClick: () => void }
   /** expands inline (click / tap) — works without hover on phones */
   | { kind: 'submenu'; label: string; icon?: string; disabled?: boolean; items: MenuItem[] }
+  /** anything else (a row of controls); clicks inside it keep the menu open */
+  | { kind: 'custom'; render: () => ReactNode }
 
 export const sep: MenuItem = { kind: 'sep' }
 
@@ -52,6 +54,8 @@ export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; it
       {items.map((it, i) =>
         it.kind === 'sep' ? (
           <div key={i} className="my-1 h-px bg-(--hair)" />
+        ) : it.kind === 'custom' ? (
+          <div key={i}>{it.render()}</div>
         ) : it.kind === 'submenu' ? (
           <div key={i}>
             <button

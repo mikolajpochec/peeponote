@@ -5,6 +5,7 @@ import { DEFAULT_CORS_PROXY } from '../git/repo'
 import { lookFromLegacy, type LookName } from '../theme/themes'
 import type { TransportPref } from '../git/sync'
 import type { PluginId } from '../plugins'
+import type { Space } from '../spaces/spaces'
 
 /** the GitHub account this browser is signed in as (from the token, refreshed on boot) */
 export interface GhIdentity {
@@ -16,7 +17,7 @@ export interface GhIdentity {
   email: string
 }
 
-/** a repo you've opened before: URL + the token that worked for it, so going back is one click */
+/** a repo you've opened before 1.9 (now `spaces`; kept so the move to the board list can read it) */
 export interface RepoEntry {
   url: string
   token: string
@@ -26,7 +27,12 @@ export interface RepoEntry {
 }
 
 export interface Settings {
+  /** before 1.9: remembered remotes. Read once to build `spaces`, never written again */
   repos: RepoEntry[]
+  /** the top-level boards on this device, in the order the sidebar shows them */
+  spaces: Space[]
+  /** the one that's open ('' = the list hasn't been built yet) */
+  activeSpace: string
   authorName: string
   authorEmail: string
   token: string
@@ -54,15 +60,17 @@ export interface Settings {
   plugins: Partial<Record<PluginId, boolean>>
   /** the plugin question was answered (onboarding, or the one-time dialog for people from before plugins) */
   pluginsChosen: boolean
-  set: (patch: Partial<Omit<Settings, 'set' | 'reset' | 'rememberRepo' | 'forgetRepo'>>) => void
-  /** back to factory defaults (token gone, wizard shows again) */
+  set: (patch: Partial<Omit<Settings, 'set' | 'reset' | 'setSpaces'>>) => void
+  /** change the board list from what it is now */
+  setSpaces: (fn: (spaces: Space[]) => Space[]) => void
+  /** back to factory defaults (token gone, wizard shows again); the board list stays, the boards are still here */
   reset: () => void
-  rememberRepo: (e: Omit<RepoEntry, 'lastUsed'>) => void
-  forgetRepo: (url: string) => void
 }
 
-const DEFAULTS: Omit<Settings, 'set' | 'reset' | 'rememberRepo' | 'forgetRepo'> = {
+const DEFAULTS: Omit<Settings, 'set' | 'reset' | 'setSpaces'> = {
   repos: [],
+  spaces: [],
+  activeSpace: '',
   authorName: '',
   authorEmail: '',
   token: '',
@@ -86,10 +94,8 @@ export const useSettings = create<Settings>()(
     (set) => ({
       ...DEFAULTS,
       set: (patch) => set(patch),
-      reset: () => set({ ...DEFAULTS }),
-      rememberRepo: (e) =>
-        set((s) => ({ repos: [{ ...e, lastUsed: Date.now() }, ...s.repos.filter((r) => r.url !== e.url)].slice(0, 20) })),
-      forgetRepo: (url) => set((s) => ({ repos: s.repos.filter((r) => r.url !== url) })),
+      setSpaces: (fn) => set((s) => ({ spaces: fn(s.spaces) })),
+      reset: () => set((s) => ({ ...DEFAULTS, spaces: s.spaces, activeSpace: s.activeSpace })),
     }),
     {
       name: 'peeponote-settings',

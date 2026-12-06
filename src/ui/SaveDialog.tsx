@@ -5,7 +5,7 @@ import { useSettings } from '../store/settings'
 import { Peepo } from './Peepo'
 
 /**
- * Save with a message when the top bar has no room for the message box — same commit, just typed here.
+ * Save with a note: the same Save, with a line of your own in History instead of the one peeponote writes.
  * Portaled: the top bar is a CSS container, which would anchor a fixed overlay to the bar itself.
  */
 export function SaveDialog({ onClose }: { onClose: () => void }) {
@@ -27,9 +27,9 @@ export function SaveDialog({ onClose }: { onClose: () => void }) {
         <div className="flex items-start gap-3">
           <Peepo name={willPush ? 'peepoRun' : 'peepoClap'} size={40} />
           <div className="min-w-0 flex-1">
-            <h2 className="text-[15px] font-black tracking-tight">Save with a message</h2>
+            <h2 className="text-[15px] font-black tracking-tight">Save with a note</h2>
             <p className="mt-1 text-[13px] text-frog-200/70">
-              {willPush ? "Commits here, brings in what others saved, then pushes." : 'Commits on this device.'} The message is optional.
+              {willPush ? 'Shares your changes, with this note in History for everyone.' : 'Keeps a version with this note in History.'}
             </p>
           </div>
         </div>
