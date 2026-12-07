@@ -27,8 +27,9 @@ Your repo is the backend: no server, no database, just a static PWA.</p>
   Works on phones too.
 - **It's all git.** Boards are plain JSON in `boards/`, files go in `assets/`. Diff, branch and
   merge them, in any repo, even a monorepo subfolder.
-- **Local first, GitHub per board.** Boards are kept on your device and save by themselves, with
-  history. Share any top-level board on GitHub (or any git host via the CORS proxy) and Save
+- **Local first, GitHub per workspace.** Keep one workspace per project and switch between them at the top
+  of the list. Workspaces are kept on your device and save by themselves, with history. Share any
+  workspace on GitHub (or any git host via the CORS proxy) and Save
   commits, pulls, merges card by card and pushes. It only asks when two people edited the same card.
 - **Review on the board.** Ask for a review, leave comment bubbles that point at cards, approve
   or request changes and `@mention` people. Reviews are files in the repo and notifications come

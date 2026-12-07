@@ -240,9 +240,9 @@ function Connect({ name, onClose }: { name: string; onClose: () => void }) {
   }
 
   return (
-    <Frame peepo="peepoRun" title={`Share ${name || 'this board'} on GitHub`} sub="It gets a GitHub repo of its own: a backup, and a place to work on it with others. Your other boards stay as they are." onClose={onClose}>
+    <Frame peepo="peepoRun" title={`Share ${name || 'this workspace'} on GitHub`} sub="It gets a GitHub repo of its own, as a backup and a place to work on it with others. Your other workspaces stay as they are." onClose={onClose}>
       {!signedIn ? (
-        <SignInFirst why="First, sign in with GitHub. You do this once; every board you share uses the same account." />
+        <SignInFirst why="First, sign in with GitHub. You do this once; every workspace you share uses the same account." />
       ) : (
         <>
           <div className="flex gap-1 rounded-lg bg-swamp-900/60 p-1 text-[13px] font-semibold">
@@ -314,14 +314,14 @@ function OpenRemote({ onClose }: { onClose: () => void }) {
     if (await openRemote(url, key)) onClose()
   }
   return (
-    <Frame peepo="peepoLeave" title="Open a board from GitHub" sub="It is added to your boards and kept on this device, so it opens even offline." onClose={onClose}>
+    <Frame peepo="peepoLeave" title="Open a workspace from GitHub" sub="It is added to your workspaces and kept on this device, so it opens even offline." onClose={onClose}>
       {signedIn ? (
         <>
           <RepoList busy={!!busy} pick={(url) => void go(url)} />
           {busy === 'cloning' && <p className={hint}>{busyDetail || 'Downloading…'}</p>}
         </>
       ) : (
-        <SignInFirst why="Sign in with GitHub to see your repos. A public board opens without it, by its address below." />
+        <SignInFirst why="Sign in with GitHub to see your repos. A public workspace opens without it, by its address below." />
       )}
       <ByAddress busy={!!busy} open={go} />
     </Frame>

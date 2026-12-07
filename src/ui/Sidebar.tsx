@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Board } from '../model/types'
 import { selectBoards, selectDirty, useWorkspace } from '../store/workspace'
 import { Peepo } from './Peepo'
@@ -20,23 +20,22 @@ import { ContextMenu, sep, type MenuItem } from './ContextMenu'
 import { spaceTitle, type Space } from '../spaces/spaces'
 import { openFromGitHub, openShare } from './dialogs'
 import { confirm } from './confirm'
-import { shortRepo } from './GitHubDialogs'
+import { shortRepo, whereShared } from './GitHubDialogs'
 
 interface Menu {
   x: number
   y: number
-  /** a board inside the open top-level board */
+  /** a board inside the open workspace */
   boardId: string | null
-  /** a top-level board that isn't open */
-  spaceId?: string
-  /** the "+" menu */
-  add?: boolean
+  /** the workspace switcher */
+  switcher?: boolean
   confirmDelete?: boolean
 }
 
 /**
- * Your boards. Each top-level board is its own thing (on this device, or shared on GitHub); the open one unfolds
- * into its sub-boards. Everything about where a board is kept is one right-click away, never in the way.
+ * The switcher on top says which workspace is open and lists the others; the list below holds only the boards of the
+ * open one. A workspace stands on its own (on this device, or shared on GitHub), and everything about where it is kept
+ * lives in the switcher, out of the way.
  */
 export function Sidebar({ onOpenSettings, onNavigate, onClose }: { onOpenSettings: () => void; onNavigate?: () => void; onClose?: () => void }) {
   const boards = useWorkspace(selectBoards)
@@ -44,7 +43,6 @@ export function Sidebar({ onOpenSettings, onNavigate, onClose }: { onOpenSetting
   const status = useWorkspace((s) => s.status)
   const current = useWorkspace((s) => s.currentBoardId)
   const activeId = useWorkspace((s) => s.spaceId)
-  const remoteUrl = useWorkspace((s) => s.remoteUrl)
   const busy = useWorkspace((s) => s.busy)
   const spaces = useSettings((s) => s.spaces)
   const navigateRaw = useWorkspace((s) => s.navigate)
@@ -63,19 +61,22 @@ export function Sidebar({ onOpenSettings, onNavigate, onClose }: { onOpenSetting
   const [collapsed, setCollapsed] = useState(false)
   const [menu, setMenu] = useState<Menu | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
-  const [renameNewRoot, setRenameNewRoot] = useState(false)
+  const [renamingSpace, setRenamingSpace] = useState(false)
+  const [renameNewSpace, setRenameNewSpace] = useState(false)
+  const renameSpace = useWorkspace((s) => s.renameSpace)
 
   const ready = status === 'ready' && !!meta
   const root = ready ? boards[meta.rootBoardId] : undefined
   const activeSpace = spaces.find((s) => s.id === activeId)
+  const activeTitle = root ? spaceTitle(meta?.name, root.name, activeSpace?.name ?? '') : (activeSpace?.name ?? '')
 
-  // a board you just made gets its name typed straight away
+  // a workspace you just made gets its name typed straight away
   useEffect(() => {
-    if (renameNewRoot && root) {
-      setRenaming(root.id)
-      setRenameNewRoot(false)
+    if (renameNewSpace && root) {
+      setRenamingSpace(true)
+      setRenameNewSpace(false)
     }
-  }, [renameNewRoot, root])
+  }, [renameNewSpace, root])
 
   /** new sub-board under `parentId`, placed below whatever is there; opens it */
   const addSubBoard = (parentId: string) => {
@@ -88,9 +89,8 @@ export function Sidebar({ onOpenSettings, onNavigate, onClose }: { onOpenSetting
     setRenaming(id)
   }
 
-  const newTopLevel = async () => {
-    if (await createSpace('New board')) setRenameNewRoot(true)
-    onNavigate?.()
+  const newWorkspace = async () => {
+    if (await createSpace('New workspace')) setRenameNewSpace(true)
   }
   const goToSpace = async (id: string) => {
     if (await openSpace(id)) onNavigate?.()
@@ -113,7 +113,7 @@ export function Sidebar({ onOpenSettings, onNavigate, onClose }: { onOpenSetting
     const unsent = isOpen && (selectDirty(useWorkspace.getState()) || useWorkspace.getState().pendingSync)
     const ok = await confirm(
       space.store.kind === 'folder'
-        ? { title: `Remove ${space.name} from the list?`, message: 'The folder and everything in it stay on your disk. You can add it again with + → Open a folder.', confirmLabel: 'Remove' }
+        ? { title: `Remove ${space.name} from the list?`, message: 'The folder and everything in it stay on your disk. You can add it again with Open a folder.', confirmLabel: 'Remove' }
         : space.remote
           ? {
               title: `Remove ${space.name} from this device?`,
@@ -123,13 +123,44 @@ export function Sidebar({ onOpenSettings, onNavigate, onClose }: { onOpenSetting
             }
           : {
               title: `Delete ${space.name}?`,
-              message: 'It lives only on this device: its boards, pictures and history are gone for good. Share it on GitHub first if you want to keep a copy.',
+              message: 'It lives only on this device, so its boards, pictures and history are gone for good. Share it on GitHub first if you want to keep a copy.',
               confirmLabel: 'Delete for good',
               danger: true,
             },
     )
     if (ok) await forgetSpace(space.id)
   }
+
+  /** the open workspace, every other one, and what you can do with them */
+  const switcherItems = (): MenuItem[] => [
+    ...spaces.map(
+      (space): MenuItem => ({
+        kind: 'custom',
+        render: () => (
+          <button
+            role="menuitem"
+            disabled={!!busy && busy !== 'syncing'}
+            onClick={() => {
+              setMenu(null)
+              if (space.id !== activeId || status !== 'ready') void goToSpace(space.id)
+            }}
+            className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-frog-50 hover:bg-frog-700 disabled:opacity-40 ${space.id === activeId ? 'font-bold' : ''}`}
+          >
+            <span aria-hidden className="w-4 text-center text-[12px] opacity-80">{space.id === activeId ? '✓' : ''}</span>
+            <span className="min-w-0 flex-1 truncate">{space.id === activeId && activeTitle ? activeTitle : space.name}</span>
+            <SpaceBadge remote={space.remote} folder={space.store.kind === 'folder'} />
+          </button>
+        ),
+      }),
+    ),
+    sep,
+    { kind: 'item', label: 'New workspace', icon: '+', disabled: !!busy, onClick: () => void newWorkspace() },
+    { kind: 'item', label: 'Open from GitHub…', icon: '☁', disabled: !!busy, onClick: openFromGitHub },
+    ...(supportsFolderAccess ? [{ kind: 'item', label: 'Open a folder…', icon: '📁', disabled: !!busy, onClick: () => void addFolderSpace() } as MenuItem] : []),
+    ...(activeSpace && ready
+      ? [sep, { kind: 'item', label: `Rename ${activeTitle || 'this workspace'}`, icon: '✎', disabled: readOnly, onClick: () => setRenamingSpace(true) } as MenuItem, ...spaceItems(activeSpace)]
+      : []),
+  ]
 
   const spaceItems = (space: Space): MenuItem[] => [
     ...(space.remote
@@ -144,18 +175,8 @@ export function Sidebar({ onOpenSettings, onNavigate, onClose }: { onOpenSetting
 
   const menuItems = (): MenuItem[] => {
     if (!menu) return []
-    if (menu.add || (!menu.boardId && !menu.spaceId))
-      return [
-        { kind: 'item', label: 'New board', icon: boardMark(mascots), disabled: !!busy, onClick: () => void newTopLevel() },
-        { kind: 'item', label: 'Open from GitHub…', icon: '☁', disabled: !!busy, onClick: openFromGitHub },
-        ...(supportsFolderAccess ? [{ kind: 'item', label: 'Open a folder…', icon: '📁', disabled: !!busy, onClick: () => void addFolderSpace() } as MenuItem] : []),
-        ...(root && !readOnly ? [sep, { kind: 'item', label: `Sub-board in ${spaceTitle(meta?.name, root.name, activeSpace?.name ?? '')}`, icon: '↳', onClick: () => addSubBoard(root.id) } as MenuItem] : []),
-      ]
-    if (menu.spaceId) {
-      const space = spaces.find((s) => s.id === menu.spaceId)
-      if (!space) return []
-      return [{ kind: 'item', label: 'Open', icon: '→', onClick: () => void goToSpace(space.id) }, sep, ...spaceItems(space)]
-    }
+    if (menu.switcher) return switcherItems()
+    if (!menu.boardId) return root && !readOnly ? [{ kind: 'item', label: 'New board', icon: boardMark(mascots), onClick: () => addSubBoard(root.id) }] : []
     const b = menu.boardId ? boards[menu.boardId] : undefined
     if (!b) return []
     const isRoot = !b.parentId
@@ -183,7 +204,7 @@ export function Sidebar({ onOpenSettings, onNavigate, onClose }: { onOpenSetting
           toast.ok('Link copied — paste it on a board to make a link card.', 'peepoHey')
         },
       },
-      { kind: 'item', label: 'Rename', icon: '✎', shortcut: 'dbl-click', disabled: readOnly, onClick: () => setRenaming(b.id) },
+      { kind: 'item', label: 'Rename', icon: '✎', shortcut: isRoot ? undefined : 'dbl-click', disabled: readOnly, onClick: () => (isRoot ? setRenamingSpace(true) : setRenaming(b.id)) },
       { kind: 'item', label: 'Properties…', icon: 'ⓘ', onClick: () => useProperties.getState().open({ kind: 'board', boardId: b.id }) },
       sep,
       { kind: 'item', label: 'Add sub-board', icon: boardMark(mascots), disabled: readOnly, onClick: () => addSubBoard(b.id) },
@@ -210,7 +231,7 @@ export function Sidebar({ onOpenSettings, onNavigate, onClose }: { onOpenSetting
   if (collapsed && !onClose) {
     return (
       <div className="flex w-12 flex-col items-center gap-3 border-r border-(--hair) bg-swamp-900 py-3">
-        <button onClick={() => setCollapsed(false)} title="Show your boards">
+        <button onClick={() => setCollapsed(false)} title={`${activeTitle}: show the boards`}>
           <Peepo name="peepoHappy" plain="logo" size={30} />
         </button>
       </div>
@@ -224,64 +245,77 @@ export function Sidebar({ onOpenSettings, onNavigate, onClose }: { onOpenSetting
         const t = e.target as HTMLElement
         if (t.closest('input')) return
         e.preventDefault()
+        const sw = t.closest('[data-switcher]') as HTMLElement | null
+        if (sw) {
+          const r = sw.getBoundingClientRect()
+          setMenu({ x: r.left, y: r.bottom + 4, boardId: null, switcher: true })
+          return
+        }
         const boardId = t.closest('[data-board]')?.getAttribute('data-board') ?? null
-        const spaceId = t.closest('[data-space]')?.getAttribute('data-space') ?? undefined
-        setMenu({ x: e.clientX, y: e.clientY, boardId, spaceId: boardId ? undefined : spaceId })
+        setMenu({ x: e.clientX, y: e.clientY, boardId })
       }}
     >
-      <div className="flex items-center gap-2 px-3 py-3">
-        <Peepo name="peepoHappy" plain="logo" size={30} />
-        <div className="flex-1 truncate text-lg font-black tracking-tight">peeponote</div>
-        <button onClick={() => (onClose ? onClose() : setCollapsed(true))} className="px-2 py-1 text-frog-200/50 hover:text-frog-100" title={onClose ? 'Close' : 'Hide'}>
+      <div className="flex items-center gap-1 px-2 pt-2 pb-3">
+        {renamingSpace ? (
+          <SpaceNameInput
+            value={activeTitle}
+            onDone={(name) => {
+              setRenamingSpace(false)
+              if (name && name !== activeTitle) renameSpace(name)
+            }}
+          />
+        ) : (
+          <button
+            data-switcher
+            aria-label={`Switch workspace (${activeTitle})`}
+            title="Switch workspace, make a new one, or share this one"
+            onClick={(e) => {
+              const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+              setMenu(menu?.switcher ? null : { x: r.left, y: r.bottom + 4, boardId: null, switcher: true })
+            }}
+            className={`flex min-w-0 flex-1 items-center gap-2 rounded-lg px-1.5 py-1 text-left hover:bg-swamp-700 ${menu?.switcher ? 'bg-swamp-700' : ''}`}
+          >
+            <Peepo name="peepoHappy" plain="logo" size={28} />
+            <span className="flex min-w-0 flex-1 flex-col leading-tight">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-frog-200/50">Workspace</span>
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span className="truncate text-[15px] font-black tracking-tight">{activeTitle || 'peeponote'}</span>
+                <SpaceBadge remote={activeSpace?.remote} folder={activeSpace?.store.kind === 'folder'} />
+              </span>
+            </span>
+            <svg aria-hidden width="12" height="12" viewBox="0 0 12 12" className="shrink-0 text-frog-200/60"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          </button>
+        )}
+        <button onClick={() => (onClose ? onClose() : setCollapsed(true))} className="shrink-0 px-2 py-1 text-frog-200/50 hover:text-frog-100" title={onClose ? 'Close' : 'Hide'}>
           {onClose ? '✕' : '«'}
         </button>
       </div>
       <div className="flex items-center px-3 pb-1">
         <span className="flex-1 text-[11px] font-bold uppercase tracking-wider text-frog-200/50">Boards</span>
         <button
-          onClick={(e) => {
-            const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
-            setMenu({ x: r.left, y: r.bottom + 4, boardId: null, add: true })
-          }}
-          title="New board, or open one from GitHub"
+          disabled={!root || readOnly}
+          onClick={() => root && addSubBoard(root.id)}
+          title={`New board in ${activeTitle || 'this workspace'}`}
           aria-label="Add a board"
-          className="flex h-6 w-6 items-center justify-center rounded text-[15px] leading-none text-frog-200/70 hover:bg-(--hover-strong) hover:text-frog-50"
+          className="flex h-6 w-6 items-center justify-center rounded text-[15px] leading-none text-frog-200/70 hover:bg-(--hover-strong) hover:text-frog-50 disabled:opacity-30"
         >
           +
         </button>
       </div>
       <nav className="min-h-0 flex-1 overflow-auto px-1 pb-2 scrollbar-thin">
-        {spaces.map((space) =>
-          space.id === activeId && root ? (
-            <div key={space.id} data-space={space.id}>
-              <BoardNode
-                board={root}
-                boards={boards}
-                depth={0}
-                current={current}
-                navigate={navigate}
-                renaming={renaming}
-                setRenaming={setRenaming}
-                readOnly={readOnly}
-                label={spaceTitle(meta?.name, root.name, space.name)}
-                badge={<SpaceBadge remote={remoteUrl ?? undefined} />}
-              />
-            </div>
-          ) : (
-            <button
-              key={space.id}
-              data-space={space.id}
-              disabled={!!busy && busy !== 'syncing'}
-              onClick={() => void goToSpace(space.id)}
-              title={space.id === activeId ? 'Not open. Click to try again' : `Open ${space.name}`}
-              className={`flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-[13px] text-frog-100 hover:bg-swamp-700 disabled:opacity-60 ${space.id === activeId ? 'font-bold' : ''}`}
-            >
-              <span className="w-4 text-[10px] opacity-60">▸</span>
-              <BoardIconView icon={undefined} size={16} className="shrink-0" />
-              <span className="min-w-0 flex-1 truncate">{space.name}</span>
-              <SpaceBadge remote={space.remote} folder={space.store.kind === 'folder'} />
-            </button>
-          ),
+        {root && (
+          <BoardNode
+            board={root}
+            boards={boards}
+            depth={0}
+            current={current}
+            navigate={navigate}
+            renaming={renaming}
+            setRenaming={setRenaming}
+            readOnly={readOnly}
+            label="Home"
+            onRenameRoot={() => setRenamingSpace(true)}
+          />
         )}
       </nav>
       <div className="flex gap-1 border-t border-(--hair) p-2">
@@ -301,11 +335,44 @@ export function Sidebar({ onOpenSettings, onNavigate, onClose }: { onOpenSetting
   )
 }
 
-/** where a top-level board is kept, in one small mark: a cloud for GitHub, a folder for a folder, nothing for this device */
+/** the workspace's name, typed in place of the switcher */
+function SpaceNameInput({ value, onDone }: { value: string; onDone: (name: string) => void }) {
+  const [draft, setDraft] = useState(value)
+  const input = useRef<HTMLInputElement>(null)
+  const done = useRef(false)
+  useEffect(() => {
+    requestAnimationFrame(() => {
+      input.current?.focus()
+      input.current?.select()
+    })
+  }, [])
+  const finish = (name: string) => {
+    if (done.current) return
+    done.current = true
+    onDone(name.trim())
+  }
+  return (
+    <input
+      ref={input}
+      aria-label="Workspace name"
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => finish(draft)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') finish(draft)
+        if (e.key === 'Escape') finish(value)
+        e.stopPropagation()
+      }}
+      className="min-w-0 flex-1 rounded-lg bg-black/20 px-2 py-1.5 text-[15px] font-black outline-none ring-1 ring-frog-400"
+    />
+  )
+}
+
+/** where a workspace is kept, in one small mark: a cloud for GitHub, a folder for a folder, nothing for this device */
 function SpaceBadge({ remote, folder }: { remote?: string; folder?: boolean }) {
   if (remote)
     return (
-      <span className="shrink-0 text-[11px] opacity-70" title={`Shared on GitHub: ${shortRepo(remote)}`} aria-label="Shared on GitHub">
+      <span className="shrink-0 text-[11px] opacity-70" title={whereShared(remote)} aria-label="Shared on GitHub">
         ☁
       </span>
     )
@@ -341,7 +408,7 @@ function BoardNode({
   setRenaming,
   readOnly,
   label,
-  badge,
+  onRenameRoot,
 }: {
   board: Board
   boards: Record<string, Board>
@@ -351,12 +418,12 @@ function BoardNode({
   renaming: string | null
   setRenaming: (id: string | null) => void
   readOnly: boolean
-  /** the top-level board shows its space's title, which may differ from its own name */
+  /** the workspace's own board reads "Home" */
   label?: string
-  badge?: ReactNode
+  /** renaming "Home" renames the workspace, in the switcher */
+  onRenameRoot?: () => void
 }) {
   const renameBoard = useWorkspace((s) => s.renameBoard)
-  const renameSpace = useWorkspace((s) => s.renameSpace)
   const [open, setOpen] = useState(true)
   const name = label ?? board.name
   const [draft, setDraft] = useState(name)
@@ -378,11 +445,7 @@ function BoardNode({
   }, [isRenaming, name])
 
   const commit = () => {
-    if (draft.trim() && draft !== name) {
-      // renaming a top-level board renames what the list calls it too
-      if (!board.parentId) renameSpace(draft.trim())
-      else renameBoard(board.id, draft.trim())
-    }
+    if (draft.trim() && draft !== name) renameBoard(board.id, draft.trim())
     setRenaming(null)
   }
 
@@ -417,7 +480,7 @@ function BoardNode({
         ) : (
           <button
             onClick={() => navigate(board.id)}
-            onDoubleClick={() => !readOnly && setRenaming(board.id)}
+            onDoubleClick={() => !readOnly && (board.parentId ? setRenaming(board.id) : onRenameRoot?.())}
             className="flex min-w-0 flex-1 items-center gap-1.5 truncate text-left"
           >
             {/* always occupies its slot so the label doesn't jump when the row becomes active */}
@@ -426,7 +489,6 @@ function BoardNode({
             <span className="truncate">{name || 'Untitled'}</span>
           </button>
         )}
-        {badge}
       </div>
       {open &&
         children.map((c) => (

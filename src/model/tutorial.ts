@@ -39,10 +39,10 @@ export function tutorialBoards(rootId: string): Board[] {
     }),
     note(cGit, 620, 390, 280, 185, `### 6 · Saved as you go\nEverything is kept on this device while you work, and peeponote keeps earlier versions by itself. **⋯ → History** lets you look at any of them and go back.`),
 
-    note(cSave, 40, 610, 260, 170, '### 7 · Share a board\nRight-click a board in the list → **Share on GitHub**. It gets a repo of its own; from then on **Save** shares your changes and brings in everyone else\'s. It only asks when you both edited the same card.', {
+    note(cSave, 40, 610, 260, 170, '### 7 · Share a workspace\nOpen the workspace menu at the top of the list → **Share on GitHub**. It gets a repo of its own; from then on **Save** shares your changes and brings in everyone else\'s. It only asks when you both edited the same card.', {
       style: { bg: '#c8f2d4' },
     }),
-    note(cSync, 330, 610, 260, 170, '### 8 · Many boards\nEvery board in the list on the left stands on its own: some stay on this device, some are shared. **+** makes a new one or opens one from GitHub.'),
+    note(cSync, 330, 610, 260, 170, '### 8 · Many workspaces\nOne per project, each on its own. Some stay on this device, some are shared. Switch, make a new one or open one from GitHub with the workspace menu at the top of the list.'),
     {
       id: cTodo,
       type: 'todo',
@@ -57,7 +57,7 @@ export function tutorialBoards(rootId: string): Board[] {
         { id: id(), text: 'Double-click a note and edit it', done: false },
         { id: id(), text: 'Drop an image onto the board', done: false },
         { id: id(), text: 'Draw an arrow between two cards', done: false },
-        { id: id(), text: 'Make a second board with + in the list', done: false },
+        { id: id(), text: 'Make a second workspace from the menu at the top of the list', done: false },
       ],
     },
     { id: id(), type: 'link', x: 40, y: 820, w: 260, h: 90, z: 1, url: 'https://github.com/isomorphic-git/isomorphic-git', title: 'Powered by isomorphic-git' },

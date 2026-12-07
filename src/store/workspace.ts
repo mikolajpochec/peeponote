@@ -873,7 +873,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
       const fs = get().fs
       const u = url.trim()
       if (!fs || !u) return 'Nothing to connect.'
-      if (get().remoteUrl) return 'This board is already shared.'
+      if (get().remoteUrl) return 'This workspace is already shared.'
       await get().flush()
       await checkpointer.now()
       checkpointer.cancel()
@@ -881,7 +881,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
       set({ busy: 'syncing', busyDetail: 'checking the repo…' })
       try {
         if (await remoteHasContent(u, remoteAuth(), chooseTransport(u, useSettings.getState().transport)))
-          return 'That repo already has something in it. Pick an empty one, or open it as its own board.'
+          return 'That repo already has something in it. Pick an empty one, or open it as a workspace of its own.'
       } catch (e) {
         return `Could not reach it: ${(e as Error).message}`
       } finally {
@@ -1338,7 +1338,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
     sync: async ({ silent } = {}) => {
       const ctx = syncCtx()
       if (!ctx) {
-        toast.err('This board is not shared.', 'monkaS')
+        toast.err('This workspace is not shared.', 'monkaS')
         return
       }
       const { fs } = ctx

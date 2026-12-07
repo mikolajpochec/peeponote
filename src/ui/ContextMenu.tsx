@@ -47,6 +47,7 @@ export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; it
     <div
       ref={ref}
       data-nodrag
+      role="menu"
       className="fixed z-50 min-w-48 rounded-xl border border-(--hair) bg-swamp-900/95 p-1 text-[13px] shadow-2xl shadow-black/50 backdrop-blur select-none"
       style={{ left: pos.x, top: pos.y }}
       onContextMenu={(e) => e.preventDefault()}
@@ -59,11 +60,12 @@ export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; it
         ) : it.kind === 'submenu' ? (
           <div key={i}>
             <button
+              role="menuitem"
               disabled={it.disabled}
               onClick={() => setOpenSub((o) => (o === i ? null : i))}
               className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-frog-50 hover:bg-frog-700 disabled:opacity-40 ${openSub === i ? 'bg-(--hover-strong)' : ''}`}
             >
-              <span className="w-4 text-center text-[12px] opacity-80">{it.icon ?? ''}</span>
+              <span aria-hidden className="w-4 text-center text-[12px] opacity-80">{it.icon ?? ''}</span>
               <span className="flex-1">{it.label}</span>
               <span className="text-[11px] opacity-50">{openSub === i ? '▾' : '▸'}</span>
             </button>
@@ -73,6 +75,7 @@ export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; it
                   sub.kind === 'item' ? (
                     <button
                       key={j}
+                      role="menuitem"
                       disabled={sub.disabled}
                       onClick={() => {
                         sub.onClick()
@@ -80,7 +83,7 @@ export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; it
                       }}
                       className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1 text-left text-frog-50 hover:bg-frog-700 disabled:opacity-40"
                     >
-                      <span className="w-4 text-center text-[12px] opacity-80">{sub.icon ?? ''}</span>
+                      <span aria-hidden className="w-4 text-center text-[12px] opacity-80">{sub.icon ?? ''}</span>
                       <span className="flex-1">{sub.label}</span>
                     </button>
                   ) : null,
@@ -91,6 +94,7 @@ export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; it
         ) : (
           <button
             key={i}
+            role="menuitem"
             disabled={it.disabled}
             onClick={() => {
               it.onClick()
@@ -100,7 +104,7 @@ export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; it
               it.danger ? 'text-red-300 hover:bg-red-900/50' : 'text-frog-50 hover:bg-frog-700'
             } disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent`}
           >
-            <span className="w-4 text-center text-[12px] opacity-80">{it.icon ?? ''}</span>
+            <span aria-hidden className="w-4 text-center text-[12px] opacity-80">{it.icon ?? ''}</span>
             <span className="flex-1">{it.label}</span>
             {it.shortcut && <span className="text-[11px] opacity-50 pointer-coarse:hidden">{it.shortcut}</span>}
           </button>

@@ -27,7 +27,7 @@ const hint = 'text-[11px] leading-relaxed text-frog-200/50'
 
 type Tab = 'board' | 'account' | 'look' | 'plugins' | 'about'
 const TABS: { id: Tab; title: string; icon: string }[] = [
-  { id: 'board', title: 'Board', icon: '🗂' },
+  { id: 'board', title: 'Workspace', icon: '🗂' },
   { id: 'account', title: 'Account', icon: '🙂' },
   { id: 'look', title: 'Look', icon: '🎨' },
   { id: 'plugins', title: 'Plugins', icon: '🧩' },
@@ -71,7 +71,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
           ))}
         </div>
         <div className="min-h-0 flex-1 overflow-auto bg-swamp-700/60 p-5 scrollbar-thin">
-          {tab === 'board' && (ready ? <BoardTab /> : <p className={hint}>No board is open right now.</p>)}
+          {tab === 'board' && (ready ? <BoardTab /> : <p className={hint}>No workspace is open right now.</p>)}
           {tab === 'account' && <AccountTab />}
           {tab === 'look' && <LookTab />}
           {tab === 'plugins' && <PluginsTab />}
@@ -199,7 +199,7 @@ function AdvancedBoard() {
         title="Storage"
         sub={
           <>
-            Every board is a git repository. History is its log, and a shared board is a GitHub repo. {fs?.kind === 'folder' ? 'This one is a real folder with a .git you can use from a terminal.' : 'This one lives in the browser (IndexedDB).'}
+            Every workspace is a git repository. History is its log, and a shared workspace is a GitHub repo. {fs?.kind === 'folder' ? 'This one is a real folder with a .git you can use from a terminal.' : 'This one lives in the browser (IndexedDB).'}
           </>
         }
       >
@@ -285,7 +285,7 @@ function AccountTab() {
   return (
     <>
       {identity.kind === 'github' ? (
-        <Row title="GitHub" sub="Your shared boards, comments and reviews carry this account. What you may change on a shared board, GitHub decides.">
+        <Row title="GitHub" sub="Your shared workspaces, comments and reviews carry this account. What you may change in a shared workspace, GitHub decides.">
           <div className="flex items-center gap-3 rounded-lg bg-swamp-800/60 p-2">
             <Avatar person={identity.account} size={36} />
             <div className="min-w-0 flex-1">
@@ -298,14 +298,14 @@ function AccountTab() {
           </div>
         </Row>
       ) : (
-        <Row title="GitHub" sub="Not needed for boards on this device. Sign in to share a board, open one someone shared, and comment.">
+        <Row title="GitHub" sub="Not needed for workspaces on this device. Sign in to share a workspace, open one someone shared, and comment.">
           <button className={`${btn} bg-frog-700/60 hover:bg-frog-600`} onClick={open}>
             Sign in with GitHub
           </button>
         </Row>
       )}
       <Fold title="Advanced">
-        <Row title="Your name in History" sub="On boards that aren't shared, History shows this name next to each version. Shared boards use your GitHub account.">
+        <Row title="Your name in History" sub="In workspaces that aren't shared, History shows this name next to each version. Shared ones use your GitHub account.">
           <div className="grid grid-cols-2 gap-2">
             <input className={field} placeholder="Name" value={settings.authorName} onChange={(e) => settings.set({ authorName: e.target.value })} />
             <input className={field} placeholder="email@example.com" value={settings.authorEmail} onChange={(e) => settings.set({ authorEmail: e.target.value })} />
@@ -475,7 +475,7 @@ function ClearSettingsButton({ onDone }: { onDone: () => void }) {
       onClick={async () => {
         const ok = await confirm({
           title: 'Clear all settings?',
-          message: 'Your GitHub key, name, look and remembered choices in this browser are forgotten. Your boards stay, and so does the list of them.',
+          message: 'Your GitHub key, name, look and remembered choices in this browser are forgotten. Your workspaces and their boards stay.',
           confirmLabel: 'Clear settings',
           danger: true,
         })

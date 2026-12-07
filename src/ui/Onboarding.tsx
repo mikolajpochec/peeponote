@@ -31,7 +31,7 @@ export function Onboarding({ onFinish }: { onFinish: () => void }) {
         <ul className="space-y-1.5 text-[13px] text-frog-200/80">
           <li>· Everything is kept on this device as you work. No account, nothing to save by hand.</li>
           <li>· Grab cards from the palette, or double-click the board for a note. Drop any file onto it.</li>
-          <li>· Want a backup, or to work on a board together? Share that board on GitHub, whenever you like.</li>
+          <li>· Several workspaces, one per project, switched at the top of the list. Each one can be shared on GitHub whenever you like, for a backup or to work on it together.</li>
           <li>· {kbd('⌘Z')} undoes, History goes back further.</li>
         </ul>
         <div className="mt-6 flex flex-wrap items-center gap-2">
@@ -39,7 +39,7 @@ export function Onboarding({ onFinish }: { onFinish: () => void }) {
             Start
           </button>
           <button className={ghost} onClick={() => finish(true)}>
-            Open a board from GitHub…
+            Open a workspace from GitHub…
           </button>
         </div>
       </div>
