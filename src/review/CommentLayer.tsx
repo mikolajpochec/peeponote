@@ -7,7 +7,7 @@ import { useWorkspace } from '../store/workspace'
 import { InlineMd } from '../cards/Inline'
 import { Popover } from '../ui/Popover'
 import { Avatar } from './Avatar'
-import { userKey } from './identity'
+import { own } from './identity'
 import { MentionInput } from './MentionInput'
 import { estimateHeight, placeBubbles, type Placement, type Rect } from './place'
 
@@ -67,7 +67,7 @@ export function CommentLayer({ board, scale }: { board: Board; scale: number }) 
   const me = useMe()
   const canResolve = (root: Comment) => !!me && (!authorOnly || root.author.email.toLowerCase() === me.email.toLowerCase())
   const states = useReview((s) => s.states)
-  const seen = me ? states[userKey(me.email)]?.seen ?? {} : {}
+  const seen = me ? own(states, me)?.seen ?? {} : {}
   const [sizes, setSizes] = useState<Record<string, number>>({})
   const [cascade, setCascade] = useState<{ cardId: string; el: HTMLElement } | null>(null)
   // the cascade opens under the pointer: closing must wait a beat, and hovering the list itself keeps it open

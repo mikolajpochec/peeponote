@@ -4,7 +4,7 @@ import type { Comment, Person, ReviewRequest, Verdict } from '../model/review'
 import { stripMd } from '../nav/links'
 import { useMe, useReview } from '../store/review'
 import { useWorkspace } from '../store/workspace'
-import { samePerson, userKey } from './identity'
+import { own, samePerson } from './identity'
 import { mentions } from './people'
 
 export type NotificationKind = 'review-request' | 'verdict' | 'comment' | 'reply' | 'mention' | 'resolved'
@@ -72,7 +72,7 @@ export function deriveNotifications(
   me: Person | null,
 ): Notification[] {
   if (!me) return []
-  const mine = s.states[userKey(me.email)]
+  const mine = own(s.states, me)
   const seen = mine?.seen ?? {}
   const muted = new Set(mine?.muted ?? [])
   const hidden = new Set(mine?.hidden ?? [])

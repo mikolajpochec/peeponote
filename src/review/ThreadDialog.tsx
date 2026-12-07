@@ -8,7 +8,7 @@ import { BoardPreview, CardPreview } from '../ui/CardPreview'
 import { confirm } from '../ui/confirm'
 import { Avatar } from './Avatar'
 import { MentionInput } from './MentionInput'
-import { samePerson, userKey } from './identity'
+import { own, samePerson } from './identity'
 
 const timeAgo = (iso: string) => {
   const d = (Date.now() - Date.parse(iso)) / 1000
@@ -65,7 +65,7 @@ export function ThreadDialog() {
   if (!open || !board) return null
   const anchor = threads[0]?.root.anchor ?? parseAnchorKey(open.anchorKey)
   const card = anchor && isCardAnchor(anchor) ? board.cards.find((c) => c.id === anchor.cardId) : undefined
-  const muted = new Set(me ? states[userKey(me.email)]?.muted ?? [] : [])
+  const muted = new Set(me ? own(states, me)?.muted ?? [] : [])
   const canResolve = (root: Comment) => !!me && (anyoneCanClose || samePerson(root.author, me))
   const canWrite = identity.kind === 'github' && mayWrite
 

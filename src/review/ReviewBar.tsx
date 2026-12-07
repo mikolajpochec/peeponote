@@ -4,7 +4,7 @@ import { useMe, useReview } from '../store/review'
 import { useWorkspace } from '../store/workspace'
 import { useArrivals } from '../canvas/arrivals'
 import { Avatar } from './Avatar'
-import { samePerson, userKey } from './identity'
+import { own, samePerson } from './identity'
 import { reviewStatus } from './notifications'
 import { StatusPill } from './NotificationsPanel'
 import { confirm } from '../ui/confirm'
@@ -52,7 +52,7 @@ export function ReviewBar({ board, onHeight }: { board: Board; onHeight?: (h: nu
     return Object.values(reviews).find((r) => r.boardId === board.id && r.status === 'open' && me && (r.reviewers.some((p) => samePerson(p, me)) || samePerson(r.requester, me)))
   }, [mode.reviewId, reviews, board.id, me])
   const vs = useMemo(() => Object.values(verdicts).filter((v) => review && v.reviewId === review.id), [verdicts, review])
-  const myVerdict = review && me ? verdicts[`${review.id}.${userKey(me.email)}`] : undefined
+  const myVerdict = review && me ? own(verdicts, me, `${review.id}.`) : undefined
   const amReviewer = !!review && !!me && review.reviewers.some((p) => samePerson(p, me))
   const amRequester = !!review && !!me && samePerson(review.requester, me)
   const onThisBoard = review?.boardId === board.id

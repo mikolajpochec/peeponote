@@ -41,6 +41,20 @@ export const userKey = (p: Person | string): string => {
     .replace(/[^a-z0-9._-]+/g, '_')
 }
 
+/**
+ * The keys your own files go under, newest first: your login (everything written since 1.7), then your email (from
+ * before, when the move to GitHub accounts couldn't rewrite them yet).
+ */
+export function ownKeys(me: Person): string[] {
+  return [...new Set([userKey(me), userKey(me.email)])]
+}
+
+/** your own entry in a map keyed by person (`prefix` for keys like `<reviewId>.<you>`), wherever it was written */
+export function own<T>(map: Record<string, T>, me: Person, prefix = ''): T | undefined {
+  for (const k of ownKeys(me)) if (`${prefix}${k}` in map) return map[`${prefix}${k}`]
+  return undefined
+}
+
 /** the same human: by GitHub login when both have one, by email otherwise */
 export function samePerson(a: Person | null | undefined, b: Person | null | undefined): boolean {
   if (!a || !b) return false

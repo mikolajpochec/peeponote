@@ -6,7 +6,7 @@
  * minor = a new feature, patch = fixes and polish. Every release that reaches `main` bumps this and adds
  * an entry here, in plain words, written for the person using peeponote rather than for git.
  */
-export const APP_VERSION = '1.9.0'
+export const APP_VERSION = '1.9.1'
 
 export interface Release {
   version: string
@@ -19,6 +19,15 @@ export interface Release {
 }
 
 export const CHANGELOG: Release[] = [
+  {
+    version: '1.9.1',
+    date: '2026-12-07',
+    title: 'Notifications listen again',
+    notes: [
+      'Seen, Unseen, Mark all seen and Remove in the notifications panel work again, and stay that way after a reload.',
+      'The new-comment marks on comment bubbles, muted threads and your own verdict in the review bar find your account again too.',
+    ],
+  },
   {
     version: '1.9.0',
     date: '2026-12-07',

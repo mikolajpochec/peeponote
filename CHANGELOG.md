@@ -3,6 +3,12 @@
 Versions are `MAJOR.MINOR.PATCH`: major = the repo format or the way you work changes, minor = a new feature,
 patch = fixes and polish. Written from `src/version.ts` by `bun scripts/changelog.ts`.
 
+## 1.9.1 — Notifications listen again
+*2026-12-07*
+
+- Seen, Unseen, Mark all seen and Remove in the notifications panel work again, and stay that way after a reload.
+- The new-comment marks on comment bubbles, muted threads and your own verdict in the review bar find your account again too.
+
 ## 1.9.0 — Workspaces, each kept your way
 *2026-12-07*
 
