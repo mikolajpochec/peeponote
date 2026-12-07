@@ -39,7 +39,7 @@ export function tutorialBoards(rootId: string): Board[] {
     }),
     note(cGit, 620, 390, 280, 185, `### 6 · Saved as you go\nEverything is kept on this device while you work, and peeponote keeps earlier versions by itself. **⋯ → History** lets you look at any of them and go back.`),
 
-    note(cSave, 40, 610, 260, 170, '### 7 · Share a workspace\nOpen the workspace menu at the top of the list → **Share on GitHub**. It gets a repo of its own; from then on **Save** shares your changes and brings in everyone else\'s. It only asks when you both edited the same card.', {
+    note(cSave, 40, 610, 260, 170, '### 7 · Share a workspace\nIn the top bar, **⋯ → Share on GitHub**. It gets a repo of its own; from then on **Save** shares your changes and brings in everyone else\'s. It only asks when you both edited the same card.', {
       style: { bg: '#c8f2d4' },
     }),
     note(cSync, 330, 610, 260, 170, '### 8 · Many workspaces\nOne per project, each on its own. Some stay on this device, some are shared. Switch, make a new one or open one from GitHub with the workspace menu at the top of the list.'),

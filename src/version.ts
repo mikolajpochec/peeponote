@@ -26,7 +26,7 @@ export const CHANGELOG: Release[] = [
     notes: [
       'Keep one workspace per project. The top of the list says which one is open; click it to switch, make a new one, open one from GitHub or open a folder on your disk. The list below holds the boards of the open workspace.',
       'Workspaces on this device save by themselves. There is no Save button to remember any more, and History still keeps earlier versions.',
-      'GitHub is now a choice per workspace. Pick Share on GitHub in the workspace menu, and one click makes a private repo for it. Your other workspaces stay on this device.',
+      'GitHub is now a choice per workspace. Pick Share on GitHub under ⋯ in the top bar, and one click makes a private repo for it. Your other workspaces stay on this device.',
       'A shared workspace keeps its Save button, and the top bar says whether others can see your latest changes yet.',
       'A quieter top bar and simpler settings. History, view only, review mode and the board background are under ⋯, and the technical parts of a workspace (where it is stored, how it travels) sit in Settings under Workspace, then Advanced.',
       'Everything you had moves over by itself. The workspace you used, and every repo you opened before, are in the workspace menu.',

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Board } from '../model/types'
-import { selectBoards, selectDirty, useWorkspace } from '../store/workspace'
+import { selectBoards, useWorkspace } from '../store/workspace'
 import { Peepo } from './Peepo'
 import { BoardIconView } from './BoardIcon'
 import { useArrivals } from '../canvas/arrivals'
@@ -19,8 +19,8 @@ import { APP_VERSION } from '../version'
 import { ContextMenu, sep, type MenuItem } from './ContextMenu'
 import { spaceTitle, type Space } from '../spaces/spaces'
 import { openFromGitHub, openShare } from './dialogs'
-import { confirm } from './confirm'
-import { shortRepo, whereShared } from './GitHubDialogs'
+import { removeSpace } from './removeSpace'
+import { whereShared } from './GitHubDialogs'
 
 interface Menu {
   x: number
@@ -53,7 +53,6 @@ export function Sidebar({ onOpenSettings, onNavigate, onClose }: { onOpenSetting
   const openSpace = useWorkspace((s) => s.openSpace)
   const createSpace = useWorkspace((s) => s.createSpace)
   const addFolderSpace = useWorkspace((s) => s.addFolderSpace)
-  const forgetSpace = useWorkspace((s) => s.forgetSpace)
   const createBoard = useWorkspace((s) => s.createBoard)
   const removeCards = useWorkspace((s) => s.removeCards)
   const readOnly = useReadOnly()
@@ -107,31 +106,7 @@ export function Sidebar({ onOpenSettings, onNavigate, onClose }: { onOpenSetting
     removeCards(parent.id, [card.id])
   }
 
-  /** take a top-level board off this device, after saying exactly what that means for it */
-  const removeSpace = async (space: Space) => {
-    const isOpen = space.id === activeId
-    const unsent = isOpen && (selectDirty(useWorkspace.getState()) || useWorkspace.getState().pendingSync)
-    const ok = await confirm(
-      space.store.kind === 'folder'
-        ? { title: `Remove ${space.name} from the list?`, message: 'The folder and everything in it stay on your disk. You can add it again with Open a folder.', confirmLabel: 'Remove' }
-        : space.remote
-          ? {
-              title: `Remove ${space.name} from this device?`,
-              message: `The copy on GitHub (${shortRepo(space.remote)}) stays, and you can open it again any time.${unsent ? ' Your changes that were not shared yet are lost.' : ''}`,
-              confirmLabel: 'Remove',
-              danger: !!unsent,
-            }
-          : {
-              title: `Delete ${space.name}?`,
-              message: 'It lives only on this device, so its boards, pictures and history are gone for good. Share it on GitHub first if you want to keep a copy.',
-              confirmLabel: 'Delete for good',
-              danger: true,
-            },
-    )
-    if (ok) await forgetSpace(space.id)
-  }
-
-  /** the open workspace, every other one, and what you can do with them */
+  /** every workspace, to switch to, and the ways to get another one. What concerns one workspace lives with it (right-click Home, ⋯, Settings). */
   const switcherItems = (): MenuItem[] => [
     ...spaces.map(
       (space): MenuItem => ({
@@ -157,9 +132,6 @@ export function Sidebar({ onOpenSettings, onNavigate, onClose }: { onOpenSetting
     { kind: 'item', label: 'New workspace', icon: '+', disabled: !!busy, onClick: () => void newWorkspace() },
     { kind: 'item', label: 'Open from GitHub…', icon: '☁', disabled: !!busy, onClick: openFromGitHub },
     ...(supportsFolderAccess ? [{ kind: 'item', label: 'Open a folder…', icon: '📁', disabled: !!busy, onClick: () => void addFolderSpace() } as MenuItem] : []),
-    ...(activeSpace && ready
-      ? [sep, { kind: 'item', label: `Rename ${activeTitle || 'this workspace'}`, icon: '✎', disabled: readOnly, onClick: () => setRenamingSpace(true) } as MenuItem, ...spaceItems(activeSpace)]
-      : []),
   ]
 
   const spaceItems = (space: Space): MenuItem[] => [
@@ -170,7 +142,7 @@ export function Sidebar({ onOpenSettings, onNavigate, onClose }: { onOpenSetting
       ? [{ kind: 'item', label: 'Show the folder', icon: '📁', onClick: () => void revealFolder(space).then((ok) => !ok && toast.err('The folder is gone. Remove it and add it again.')) } as MenuItem]
       : []),
     sep,
-    { kind: 'item', label: space.store.kind === 'folder' || space.remote ? 'Remove from this device…' : 'Delete…', icon: '✕', danger: true, disabled: !!busy, onClick: () => void removeSpace(space) },
+    { kind: 'item', label: space.store.kind === 'folder' || space.remote ? 'Remove from this device…' : 'Delete workspace…', icon: '✕', danger: true, disabled: !!busy, onClick: () => void removeSpace(space) },
   ]
 
   const menuItems = (): MenuItem[] => {

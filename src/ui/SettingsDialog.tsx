@@ -20,6 +20,7 @@ import { PluginPicker } from './PluginPicker'
 import { spaceTitle } from '../spaces/spaces'
 import { openShare } from './dialogs'
 import { whereShared } from './GitHubDialogs'
+import { removeLabel, removeSpace } from './removeSpace'
 
 const field = 'w-full rounded-md bg-swamp-700 px-2 py-1.5 text-[13px] outline-none focus:ring-1 focus:ring-frog-400 placeholder:text-frog-200/30'
 const btn = 'rounded-md bg-swamp-600 px-3 py-1.5 text-[13px] font-semibold hover:bg-swamp-500 disabled:opacity-40'
@@ -106,7 +107,7 @@ function Fold({ title, children }: { title: string; children: ReactNode }) {
 
 // --------------------------------------------------------------------------------------------- Board
 
-/** the open top-level board: its name, where it lives, how it behaves; everything technical under Advanced */
+/** the open workspace: its name, where it lives, how it behaves; everything technical under Advanced */
 function BoardTab() {
   const meta = useWorkspace((s) => s.meta)
   const boards = useWorkspace(selectBoards)
@@ -114,6 +115,7 @@ function BoardTab() {
   const viewingRef = useWorkspace((s) => s.viewingRef)
   const updateMeta = useWorkspace((s) => s.updateMeta)
   const renameSpace = useWorkspace((s) => s.renameSpace)
+  const busy = useWorkspace((s) => s.busy)
   const space = useSettings((s) => s.spaces.find((x) => x.id === s.activeSpace))
   const title = spaceTitle(meta?.name, meta ? boards[meta.rootBoardId]?.name : undefined, space?.name ?? '')
   const [name, setName] = useState(title)
@@ -122,7 +124,7 @@ function BoardTab() {
 
   return (
     <>
-      <p className={`mb-4 ${hint}`}>For {title || 'this board'} and every board inside it.{remoteUrl ? ' Shared with everyone who opens it on GitHub.' : ''}</p>
+      <p className={`mb-4 ${hint}`}>For {title || 'this workspace'} and every board inside it.{remoteUrl ? ' Shared with everyone who opens it on GitHub.' : ''}</p>
       <Row title="Name">
         <input
           className={field}
@@ -176,6 +178,16 @@ function BoardTab() {
       <Fold title="Advanced">
         <AdvancedBoard />
       </Fold>
+      {space && (
+        <div className="mt-6 border-t border-(--hair) pt-4">
+          <button className="rounded-lg px-3 py-1.5 text-[13px] font-semibold text-red-300 ring-1 ring-red-400/40 hover:bg-red-900/40 disabled:opacity-40" disabled={!!busy} onClick={() => void removeSpace(space)}>
+            {removeLabel(space)}
+          </button>
+          <p className={`mt-1 ${hint}`}>
+            {space.store.kind === 'folder' ? 'The folder stays on your disk.' : space.remote ? 'The copy on GitHub stays.' : 'It lives only on this device, so this cannot be undone.'}
+          </p>
+        </div>
+      )}
     </>
   )
 }
