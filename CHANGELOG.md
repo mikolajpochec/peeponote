@@ -3,6 +3,13 @@
 Versions are `MAJOR.MINOR.PATCH`: major = the repo format or the way you work changes, minor = a new feature,
 patch = fixes and polish. Written from `src/version.ts` by `bun scripts/changelog.ts`.
 
+## 1.9.2 — Big files share again
+*2026-12-09*
+
+- Files bigger than about 40 MB, like a screen recording dropped onto a board, now reach GitHub. Before, GitHub turned them away and the whole sync stopped with "your input was too large".
+- A big file you already added is fixed by itself the next time you save.
+- When a file in your history is over the 100 MB GitHub takes from anyone (for example one committed from a terminal), the sync now says which file it is and in which version, instead of a puzzling error.
+
 ## 1.9.1 — Notifications listen again
 *2026-12-07*
 

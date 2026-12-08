@@ -17,6 +17,9 @@ describe('versionTitle', () => {
     expect(versionTitle({ ...none, added: ['assets/ab-cat.png'], modified: ['boards/a1.json'] }, names)).toBe('Changed Ideas, added a file')
     expect(versionTitle({ ...none, added: ['assets/1-x.png', 'assets/2-y.png'] }, names)).toBe('Added 2 files')
     expect(versionTitle({ ...none, deleted: ['assets/1-x.png'] }, names)).toBe('Removed a file')
+    // a big file kept in parts is still one file
+    expect(versionTitle({ ...none, added: ['assets/1-film.mov.part-001', 'assets/1-film.mov.part-002', 'assets/2-y.png'] }, names)).toBe('Added 2 files')
+    expect(versionTitle({ ...none, deleted: ['assets/1-film.mov.part-001', 'assets/1-film.mov.part-002'] }, names)).toBe('Removed a file')
   })
   test('settings only', () => expect(versionTitle({ ...none, modified: ['peeponote.json'] }, names)).toBe('Board settings'))
   test('settings with a board change: the board is what matters', () =>

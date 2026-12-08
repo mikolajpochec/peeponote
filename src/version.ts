@@ -6,7 +6,7 @@
  * minor = a new feature, patch = fixes and polish. Every release that reaches `main` bumps this and adds
  * an entry here, in plain words, written for the person using peeponote rather than for git.
  */
-export const APP_VERSION = '1.9.1'
+export const APP_VERSION = '1.9.2'
 
 export interface Release {
   version: string
@@ -19,6 +19,16 @@ export interface Release {
 }
 
 export const CHANGELOG: Release[] = [
+  {
+    version: '1.9.2',
+    date: '2026-12-09',
+    title: 'Big files share again',
+    notes: [
+      'Files bigger than about 40 MB, like a screen recording dropped onto a board, now reach GitHub. Before, GitHub turned them away and the whole sync stopped with "your input was too large".',
+      'A big file you already added is fixed by itself the next time you save.',
+      'When a file in your history is over the 100 MB GitHub takes from anyone (for example one committed from a terminal), the sync now says which file it is and in which version, instead of a puzzling error.',
+    ],
+  },
   {
     version: '1.9.1',
     date: '2026-12-07',

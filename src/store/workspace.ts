@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { assetFiles, needsSplit, readAsset, wholePath } from '../model/assetParts'
 import type { ReadCommitResult } from 'isomorphic-git'
 import {
   abs, exists, forgetSpaceStorage, legacyActiveSlot, legacyFolderName, mkdirp, mountSpace, pickFolder, readBytes, readText, requestFolderPermission,
@@ -230,7 +231,7 @@ async function loadBoards(fs: PeepoFS): Promise<{ meta: WorkspaceMeta; boards: R
 /** what the next fresh workspace is seeded with: the guide (first one ever), or an empty board with a name */
 let nextSeed: { name: string } | null = null
 
-/** delete files under assets/ that no card uses any more; true when something went */
+/** delete files under assets/ that no card uses any more (parts of a big one go with it); true when something went */
 async function collectUnusedAssets(fs: PeepoFS, boards: Record<string, Board>): Promise<boolean> {
   const referenced = new Set<string>()
   for (const b of Object.values(boards)) for (const c of b.cards) if (c.type === 'asset') referenced.add(c.path)
@@ -238,12 +239,30 @@ async function collectUnusedAssets(fs: PeepoFS, boards: Record<string, Board>): 
   if (!(await exists(fs, assetsDir))) return false
   let removed = false
   for (const f of await fs.promises.readdir(assetsDir)) {
-    if (!referenced.has(`${ASSETS_DIR}/${f}`)) {
+    if (!referenced.has(`${ASSETS_DIR}/${wholePath(f)}`)) {
       await fs.promises.unlink(`${assetsDir}/${f}`)
       removed = true
     }
   }
   return removed
+}
+
+/**
+ * files under assets/ stored whole that GitHub's API would refuse (dropped in before big files were kept in parts)
+ * are rewritten as parts, so the next version can be shared; true when something changed
+ */
+async function splitBigAssets(fs: PeepoFS): Promise<boolean> {
+  const assetsDir = abs(fs, wp(ASSETS_DIR))
+  if (!(await exists(fs, assetsDir))) return false
+  let split = false
+  for (const f of await fs.promises.readdir(assetsDir)) {
+    const file = `${assetsDir}/${f}`
+    if (!needsSplit(f, (await fs.promises.stat(file)).size)) continue
+    for (const part of assetFiles(file, await readBytes(fs, file))) await writeBytes(fs, part.path, part.bytes)
+    await fs.promises.unlink(file)
+    split = true
+  }
+  return split
 }
 
 async function seedWorkspace(fs: PeepoFS): Promise<void> {
@@ -522,7 +541,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
       // a board on this device only: files nobody uses any more go (nothing to undo yet at this point),
       // and whatever was left unsaved last time becomes a version
       if (!get().remoteUrl) {
-        if (await collectUnusedAssets(fs, get().boards)) set({ treeDirty: true })
+        const removed = await collectUnusedAssets(fs, get().boards)
+        if ((await splitBigAssets(fs)) || removed) set({ treeDirty: true })
         if (isDirty(get())) checkpointer.poke()
       }
     } catch (e) {
@@ -1216,7 +1236,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
         const buf = await file.arrayBuffer()
         const hash = await sha1Short(buf)
         const path = `${ASSETS_DIR}/${hash}-${safeName(file.name)}`
-        await writeBytes(fs, abs(fs, wp(path)), new Uint8Array(buf))
+        for (const f of assetFiles(path, new Uint8Array(buf))) await writeBytes(fs, abs(fs, wp(f.path)), f.bytes)
         const kind = detectKind(file.name, file.type)
         let size = kind === 'audio' ? { w: 300, h: 130 } : kind === 'code' || kind === 'data' ? { w: 320, h: 260 } : { w: 280, h: 280 }
         if (kind === 'image' || kind === 'texture') size = (await pictureSize(file)) ?? size
@@ -1301,6 +1321,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
       try {
         await get().flush()
         await collectUnusedAssets(fs, get().boards)
+        await splitBigAssets(fs)
         const changes = await repo.stageAll(fs, wsPrefix(), wp(REVIEW_DIR))
         const n = changes.added.length + changes.modified.length + changes.deleted.length
         if (n === 0) {
@@ -1723,6 +1744,6 @@ export const selectBoards = (s: WorkspaceState) => (s.viewingRef ? s.viewingBoar
 export async function readAssetBytes(path: string): Promise<Uint8Array> {
   const { fs, viewingRef } = useWorkspace.getState()
   if (!fs) throw new Error('no fs')
-  if (viewingRef) return repo.readBlobAt(fs, viewingRef, wp(path))
-  return readBytes(fs, abs(fs, wp(path)))
+  if (viewingRef) return readAsset((p) => repo.readBlobAt(fs, viewingRef, wp(p)), path)
+  return readAsset((p) => readBytes(fs, abs(fs, wp(p))), path)
 }

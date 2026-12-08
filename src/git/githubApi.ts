@@ -47,6 +47,33 @@ export class GitHubError extends Error {
   }
 }
 
+/** git on GitHub takes files up to 100 MB; its API refuses less than half of that (about 40 MB, see API_FILE_LIMIT) */
+export const GIT_FILE_LIMIT = 100 * 1024 * 1024
+/** measured 2026-12-09: a 40 MiB blob goes through POST /git/blobs, 50 MiB is refused as "input too large" */
+export const API_FILE_LIMIT = 40 * 1024 * 1024
+
+/**
+ * A file in the history waiting to go up is bigger than GitHub takes. `limit` says which wall it hit: 'git' (over
+ * 100 MB, refused on every route) or 'api' (fine for git over HTTP, too big for the REST API).
+ */
+export class FileTooLargeError extends Error {
+  path: string
+  size: number
+  limit: 'git' | 'api'
+  constructor(path: string, size: number, limit: 'git' | 'api', commit: { oid: string; message: string }) {
+    const mb = `${Math.round(size / 1024 / 1024)} MB`
+    const where = `It is in "${commit.message.split('\n')[0]}" (${commit.oid.slice(0, 7)}).`
+    super(
+      limit === 'git'
+        ? `${path} is ${mb}, and GitHub takes files up to 100 MB. ${where} Take it out of that commit, or keep it in Git LFS, from a terminal; then sync again.`
+        : `${path} is ${mb}, too big for GitHub's API (about 40 MB a file). ${where} Pick "git over HTTP" under Settings → Connection for this sync, or push once from a terminal.`,
+    )
+    this.path = path
+    this.size = size
+    this.limit = limit
+  }
+}
+
 /**
  * GitHub refused the key itself: it expired, was revoked or was mistyped. Also true for the proxy transport,
  * where a refused login surfaces as isomorphic-git's HttpError 401 or (we cancel the retry) UserCanceledError.
@@ -199,15 +226,18 @@ export async function ghPush(fs: PeepoFS, target: GitHubTarget, progress: Progre
   const isEmptyRepoError = (e: unknown) => e instanceof GitHubError && e.status === 409 && /empty/i.test(e.message)
 
   let uploaded = 0
-  const ensureBlob = async (oid: string) => {
+  const ensureBlob = async (oid: string, path: string, commit: { oid: string; message: string }) => {
     if (known.has(oid)) return
     const { blob } = await git.readBlob({ fs, dir, oid })
+    if (blob.length > GIT_FILE_LIMIT) throw new FileTooLargeError(path, blob.length, 'git', commit)
     progress(`uploading file ${++uploaded}…`)
     const body = { content: toBase64(blob), encoding: 'base64' }
+    const tooBig = (e: unknown) => e instanceof GitHubError && e.status === 422 && /too large/i.test(e.message)
     let r: { sha: string }
     try {
       r = await gh.req<{ sha: string }>('POST', '/git/blobs', body)
     } catch (e) {
+      if (tooBig(e)) throw new FileTooLargeError(path, blob.length, 'api', commit)
       if (!isEmptyRepoError(e) || seededBranch) throw e
       await seedEmptyRepo()
       r = await gh.req<{ sha: string }>('POST', '/git/blobs', body)
@@ -215,12 +245,12 @@ export async function ghPush(fs: PeepoFS, target: GitHubTarget, progress: Progre
     if (r.sha !== oid) throw new Error(`Blob id mismatch (${r.sha.slice(0, 7)} vs ${oid.slice(0, 7)})`)
     known.add(oid)
   }
-  const ensureTree = async (oid: string): Promise<void> => {
+  const ensureTree = async (oid: string, prefix: string, commit: { oid: string; message: string }): Promise<void> => {
     if (known.has(oid)) return
     const { tree } = await git.readTree({ fs, dir, oid })
     for (const e of tree) {
-      if (e.type === 'blob') await ensureBlob(e.oid)
-      else if (e.type === 'tree') await ensureTree(e.oid)
+      if (e.type === 'blob') await ensureBlob(e.oid, prefix + e.path, commit)
+      else if (e.type === 'tree') await ensureTree(e.oid, `${prefix}${e.path}/`, commit)
     }
     const r = await gh.req<{ sha: string }>('POST', '/git/trees', {
       tree: tree.map((e) => ({ path: e.path, mode: e.mode, type: e.type, sha: e.oid })),
@@ -231,7 +261,7 @@ export async function ghPush(fs: PeepoFS, target: GitHubTarget, progress: Progre
 
   for (const [i, c] of toPush.entries()) {
     progress(`commit ${i + 1}/${toPush.length}: ${c.commit.message.split('\n')[0].slice(0, 40)}`)
-    await ensureTree(c.commit.tree)
+    await ensureTree(c.commit.tree, '', { oid: c.oid, message: c.commit.message })
     if (c.commit.gpgsig) throw new Error('Signed commits can\'t be recreated through the API — use the proxy transport for this repo.')
     const r = await gh.req<{ sha: string }>('POST', '/git/commits', {
       message: c.commit.message,

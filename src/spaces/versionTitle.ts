@@ -6,11 +6,13 @@
  *  - paths are repo-relative and may sit under a prefix (`board/boards/x.json` in a bigger repo),
  *  - a changed board is named; a new one is "new board <name>"; a deleted one has no name left: "removed a board",
  *  - up to two names are listed, more become "and N more",
- *  - files under assets/ count as files, added or removed,
+ *  - files under assets/ count as files, added or removed; a big file kept in parts counts once,
  *  - only peeponote.json changed: "Board settings",
  *  - nothing recognisable: "Changes",
  *  - parts are joined with ", " and the first letter is upper case.
  */
+import { wholePath } from '../model/assetParts'
+
 export interface Changes {
   added: string[]
   modified: string[]
@@ -19,6 +21,8 @@ export interface Changes {
 
 const boardId = (path: string) => /(?:^|\/)boards\/([^/]+)\.json$/.exec(path)?.[1]
 const isAsset = (path: string) => /(?:^|\/)assets\/[^/]+$/.test(path)
+/** distinct attachments among `paths`: a big file kept in parts counts once */
+const files = (paths: string[]) => new Set(paths.filter(isAsset).map(wholePath)).size
 const isMeta = (path: string) => /(?:^|\/)peeponote\.json$/.test(path)
 
 /** "Ideas", "Ideas and Story", "Ideas, Story and 2 more" */
@@ -42,9 +46,9 @@ export function versionTitle(changes: Changes, names: Record<string, string>): s
   if (changed.known.length || changed.unknown) parts.push(`changed ${changed.known.length ? list(changed.known) : count(changed.unknown, 'a board', 'boards')}`)
   const removed = changes.deleted.filter((p) => boardId(p)).length
   if (removed) parts.push(`removed ${count(removed, 'a board', 'boards')}`)
-  const newFiles = changes.added.filter(isAsset).length
+  const newFiles = files(changes.added)
   if (newFiles) parts.push(`added ${count(newFiles, 'a file', 'files')}`)
-  const goneFiles = changes.deleted.filter(isAsset).length
+  const goneFiles = files(changes.deleted)
   if (goneFiles) parts.push(`removed ${count(goneFiles, 'a file', 'files')}`)
   if (!parts.length && [...changes.added, ...changes.modified].some(isMeta)) parts.push('board settings')
   const text = parts.join(', ') || 'changes'
