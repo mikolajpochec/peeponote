@@ -14,7 +14,9 @@ import { versionTitle } from '../spaces/versionTitle'
 import * as repo from '../git/repo'
 import { repoAccess, type Access } from '../git/permissions'
 import { chooseTransport, compare, fetchRemote, remoteHasContent, mergeBoardJson, mergeJsonShallow, mergeRemote, pushRemote, resetTo, type SyncCtx, type SyncState } from '../git/sync'
-import { NotFastForwardError, ghClone, isBadKey, parseGitHubUrl } from '../git/githubApi'
+import { API_FILE_LIMIT, GIT_FILE_LIMIT, NotFastForwardError, ghClone, isBadKey, parseGitHubUrl } from '../git/githubApi'
+import { findBigFiles, shrinkBigFiles } from '../git/bigFiles'
+import { useBigFiles } from '../ui/bigFiles'
 import {
   ASSETS_DIR, BOARDS_DIR, WORKSPACE_FILE, boardPath, newId,
   type Board, type BoardStyle, type Card, type CardStyle, type Connector, type ConnectorStyle, type ShapeKind, type WorkspaceMeta, type WorkspaceSettings,
@@ -1393,10 +1395,33 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
         set({ lastCombinedWith: who })
         return true
       }
+      /**
+       * versions not shared yet may hold files GitHub refuses (e.g. committed from a terminal into a folder workspace):
+       * list them and let the person split or compress them before anything is sent; false = they said not now
+       */
+      const shrinkTooBig = async (): Promise<boolean> => {
+        const local = await repo.headOid(fs)
+        if (!local) return true
+        progress('checking file sizes…')
+        const base = await repo.remoteHead(fs)
+        const limit = ctx.transport === 'api' ? API_FILE_LIMIT : GIT_FILE_LIMIT
+        const files = await findBigFiles(fs, local, base, limit)
+        if (!files.length) return true
+        const how = await useBigFiles.getState().ask(files, limit)
+        if (!how) {
+          toast.info(`Not shared: ${files.length === 1 ? `${files[0].path} is` : `${files.length} files are`} too big for GitHub.`, 'peepoSit')
+          return false
+        }
+        progress(how === 'split' ? 'splitting big files…' : 'compressing big files…')
+        await shrinkBigFiles(fs, local, base, files, how)
+        await get().refreshGit()
+        return true
+      }
       /** push; when the remote moved meanwhile (someone's auto-commit landed), fetch, combine and try again */
       const pushWithRetry = async (): Promise<boolean> => {
         if (!ctx.auth.token) throw new Error('Sign in with GitHub to share.')
         for (let attempt = 0; attempt < 4; attempt++) {
+          if (!(await shrinkTooBig())) return false
           try {
             await pushRemote(ctx, progress)
             return true

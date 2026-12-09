@@ -20,6 +20,7 @@ import { ThreadDialog } from './review/ThreadDialog'
 import { ReviewBar } from './review/ReviewBar'
 import { SyncDialog } from './ui/SyncDialog'
 import { ConfirmDialog } from './ui/ConfirmDialog'
+import { BigFilesDialog } from './ui/BigFilesDialog'
 import { PropertiesDialog } from './ui/PropertiesDialog'
 import { ErrorDialog } from './ui/ErrorDialog'
 import { ChangelogDialog, type ChangelogMode } from './ui/ChangelogDialog'
@@ -227,6 +228,7 @@ export default function App() {
       <ShareDialog />
       <OpenRemoteDialog />
       <ConfirmDialog />
+      <BigFilesDialog />
       <ErrorDialog />
       <Toasts />
     </>

@@ -42,6 +42,15 @@ export async function initRepo(fs: PeepoFS): Promise<void> {
   await git.init({ ...ctx(fs), defaultBranch: DEFAULT_BRANCH })
 }
 
+/** the remote's head as of the last fetch (refs/remotes/origin/<branch>), null when it has none */
+export async function remoteHead(fs: PeepoFS): Promise<string | null> {
+  try {
+    return await git.resolveRef({ ...ctx(fs), ref: `refs/remotes/origin/${await currentBranch(fs)}` })
+  } catch {
+    return null
+  }
+}
+
 export async function currentBranch(fs: PeepoFS): Promise<string> {
   return (await git.currentBranch({ ...ctx(fs), fullname: false })) || DEFAULT_BRANCH
 }

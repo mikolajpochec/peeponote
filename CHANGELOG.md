@@ -8,7 +8,7 @@ patch = fixes and polish. Written from `src/version.ts` by `bun scripts/changelo
 
 - Files bigger than about 40 MB, like a screen recording dropped onto a board, now reach GitHub. Before, GitHub turned them away and the whole sync stopped with "your input was too large".
 - A big file you already added is fixed by itself the next time you save.
-- When a file in your history is over the 100 MB GitHub takes from anyone (for example one committed from a terminal), the sync now says which file it is and in which version, instead of a puzzling error.
+- Other big files waiting to be shared, for example ones committed from a terminal into a folder workspace, are listed before anything is sent. Pick Split into parts or Compress and the sync carries on; the whole files stay on your computer.
 
 ## 1.9.1 — Notifications listen again
 *2026-12-07*
