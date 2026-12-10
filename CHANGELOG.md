@@ -3,6 +3,11 @@
 Versions are `MAJOR.MINOR.PATCH`: major = the repo format or the way you work changes, minor = a new feature,
 patch = fixes and polish. Written from `src/version.ts` by `bun scripts/changelog.ts`.
 
+## 1.10.1 — Rounded pictures are round again
+*2026-12-10*
+
+- Pictures follow the corner setting again instead of always having sharp corners, also when the card is wider or taller than the picture.
+
 ## 1.10.0 — Open your boards from the disk or the terminal
 *2026-12-10*
 

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { fitInside } from '../../canvas/pictureAspect'
 import type { AssetCard } from '../../model/types'
 import { useWorkspace } from '../../store/workspace'
 import { useAssetUrl } from '../useAssetUrl'
@@ -31,8 +32,8 @@ export function TexturePreview({ card, boardId, readOnly, onDims }: { card: Asse
   if (!url) return <Loading error={error} />
 
   return (
-    <div className="group relative flex h-full w-full flex-col">
-      <div className="relative min-h-0 flex-1 overflow-hidden">
+    <div className="group relative flex h-full w-full flex-col rounded-[inherit]">
+      <div className="relative min-h-0 flex-1 overflow-hidden rounded-[inherit]">
         {sheet ? (
           <div className="flex h-full w-full items-center justify-center">
             <div
@@ -48,7 +49,15 @@ export function TexturePreview({ card, boardId, readOnly, onDims }: { card: Asse
             />
           </div>
         ) : (
-          <img src={url} alt={card.name} draggable={false} className="pixelated h-full w-full rounded-[inherit] object-contain" />
+          <div className="flex h-full w-full items-center justify-center rounded-[inherit]">
+            <img
+              src={url}
+              alt={card.name}
+              draggable={false}
+              className="pixelated shrink-0 rounded-[inherit] object-contain"
+              style={dims ? fitInside(card, dims) : { width: '100%', height: '100%' }}
+            />
+          </div>
         )}
         {dims && (
           <div className="absolute left-1 top-1 rounded bg-black/50 px-1 text-[10px] text-frog-100">

@@ -74,7 +74,7 @@ export function ImageAssetCard({ card: stored, boardId, readOnly }: CardProps<As
     if (Math.abs(h - card.h) > 1) updateCard(boardId, card.id, { h }, { quiet: true })
   }
   return (
-    <div className="group/img relative h-full w-full">
+    <div className="group/img relative h-full w-full rounded-[inherit]">
       {pixel ? <TexturePreview card={card} boardId={boardId} readOnly={readOnly} onDims={onDims} /> : <ImagePreview card={card} onDims={onDims} />}
       {/* hover / selection toolbar: name, pixel view toggle, download */}
       <div
