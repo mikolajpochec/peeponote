@@ -1,22 +1,38 @@
 #!/usr/bin/env node
 /**
- * peepo — read a peeponote workspace from the terminal (for humans and for Claude).
- *
- *   peepo tree                       boards as a tree, with peepo:// paths
- *   peepo show <target>              one board as markdown (cards, story nodes, arrows, sub-boards)
- *   peepo card <target>              one card in full
- *   peepo search <words…>            full-text search over every board → hits with addresses
- *   peepo graph <target> [--mermaid] story / dialogue flow of a board (nodes + arrows)
- *   peepo json <target>              raw JSON of a board or card
- *   peepo comments [target]          review threads (comments) on a board / card, with who and what they point at
- *   peepo reviews                    open review requests and their verdicts
- *
- * <target> = peepo://Path/To/Board[/card], a board name, a slug, or an id. Run from anywhere inside the
- * repo — the workspace (folder holding peeponote.json) is found automatically; or pass --root <dir>.
- * No dependencies: node ≥ 18 or bun.
+ * peepo: open and read peeponote workspaces from the terminal (for humans and for Claude). `peepo help` lists the
+ * commands; the text is HELP below. Run from anywhere inside the repo, the workspace (folder holding
+ * peeponote.json) is found automatically. One file, no dependencies: node 18+ or bun.
  */
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs'
-import { join, resolve, dirname } from 'node:path'
+import { join, resolve, dirname, sep } from 'node:path'
+import { homedir } from 'node:os'
+import { spawn, spawnSync } from 'node:child_process'
+
+const APP = 'https://mikolajpochec.github.io/peeponote/'
+
+const HELP = `peepo: peeponote boards from the terminal
+
+  peepo open [target]               open a board in the browser (the workspace's home board when left out)
+  peepo open <folder> [target]      the same for a workspace elsewhere on the disk, e.g. peepo open ~/games/vampire
+  peepo workspaces [folder]         workspaces below a folder (default: here)
+
+  peepo tree                        boards as a tree, with peepo:// paths
+  peepo show <target>               one board as markdown: cards, story nodes, arrows, sub-boards (--full: whole notes)
+  peepo card <target>               one card in full
+  peepo search <words...>           full-text search over every board
+  peepo todo [target]               what is left on the to-do lists (--all: what is done as well)
+  peepo graph <target>              story / dialogue flow of a board (--mermaid: as a diagram)
+  peepo comments [target]           comments on a board or card
+  peepo reviews                     review requests and their verdicts
+  peepo json <target>               raw JSON of a board or card
+
+<target> is a peepo://Path/To/Board[/card], or a board's or card's name, slug or id.
+
+  --root <folder>                   use the workspace in this folder
+  --print                           open: print the address instead of opening the browser
+  --browser <name>                  open: which browser (or PEEPO_BROWSER), e.g. "Google Chrome"
+  --app <address>                   open: which peeponote (or PEEPO_APP), e.g. http://localhost:5199`
 
 // ------------------------------------------------------------------------------------- workspace
 
@@ -35,25 +51,37 @@ function findWorkspace(start) {
 function findBelow(dir, depth) {
   if (existsSync(join(dir, 'peeponote.json'))) return dir
   if (depth === 0) return null
+  for (const d of subfolders(dir)) {
+    const hit = findBelow(d, depth - 1)
+    if (hit) return hit
+  }
+  return null
+}
+
+/** folders worth looking into */
+function subfolders(dir) {
   let entries = []
   try {
     entries = readdirSync(dir)
   } catch {
-    return null
+    return []
   }
-  for (const e of entries) {
-    if (e.startsWith('.') || ['node_modules', 'dist', 'build', 'target', 'vendor'].includes(e)) continue
-    const p = join(dir, e)
-    try {
-      if (statSync(p).isDirectory()) {
-        const hit = findBelow(p, depth - 1)
-        if (hit) return hit
+  return entries
+    .filter((e) => !e.startsWith('.') && !['node_modules', 'dist', 'build', 'target', 'vendor'].includes(e))
+    .map((e) => join(dir, e))
+    .filter((p) => {
+      try {
+        return statSync(p).isDirectory()
+      } catch {
+        return false
       }
-    } catch {
-      /* skip */
-    }
-  }
-  return null
+    })
+}
+
+/** every workspace at or below a folder; one doesn't nest another */
+function findAllBelow(dir, depth) {
+  if (existsSync(join(dir, 'peeponote.json'))) return [dir]
+  return depth === 0 ? [] : subfolders(dir).flatMap((d) => findAllBelow(d, depth - 1))
 }
 
 function loadWorkspace(root) {
@@ -436,6 +464,146 @@ function cmdJson(ws, target) {
   console.log(JSON.stringify(hit.card ?? hit.board, null, 2))
 }
 
+// ------------------------------------------------------------------------------------------ open
+
+/** the git project a folder is in (the closest folder up with a .git), or null */
+function gitTop(start) {
+  for (let dir = resolve(start); ; dir = dirname(dir)) {
+    if (existsSync(join(dir, '.git'))) return dir
+    if (dirname(dir) === dir) return null
+  }
+}
+
+/** the remote as a plain https address: never the key someone put in it, and the same for ssh and https clones */
+function remoteOf(dir) {
+  const r = spawnSync('git', ['-C', dir, 'remote', 'get-url', 'origin'], { encoding: 'utf8' })
+  const url = r.status === 0 ? r.stdout.trim() : ''
+  const ssh = /^(?:ssh:\/\/)?[\w.-]+@([\w.-]+)(?::\d+)?[:/](.+)$/.exec(url)
+  if (ssh) return `https://${ssh[1]}/${ssh[2]}`
+  try {
+    const u = new URL(url)
+    return /^https?:$/.test(u.protocol) ? `${u.protocol}//${u.host}${u.pathname}` : null
+  } catch {
+    return null
+  }
+}
+
+/** a path for people: the home folder as ~ */
+const tilde = (p) => {
+  const home = homedir()
+  return p === home ? '~' : p.startsWith(home + sep) ? '~' + p.slice(home.length) : p
+}
+
+function appUrl(opt) {
+  const raw = opt || process.env.PEEPO_APP || APP
+  let u
+  try {
+    u = new URL(raw)
+  } catch {
+    /* refused below */
+  }
+  if (!u || !/^https?:$/.test(u.protocol)) die(`not a web address (--app or PEEPO_APP): ${raw}`)
+  u.hash = ''
+  return u.href
+}
+
+/**
+ * The address that makes the app open this board. The app only ever sees the folder someone picks in the browser,
+ * so this says which workspace it is (its root board's id) and which folder to pick the first time.
+ */
+function openUrl(ws, hit, app) {
+  const top = gitTop(ws.root)
+  const home = top ?? ws.root
+  const q = [
+    ['ws', ws.meta.rootBoardId],
+    ['b', hit.board?.id],
+    ['c', hit.card?.id],
+    // only its own repo's remote
+    ['remote', top ? remoteOf(top) : null],
+    ['dir', tilde(home)],
+  ]
+  return `${app}#/open?${q.filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')}`
+}
+
+function openBrowser(url, browser) {
+  const [cmd, args] =
+    process.platform === 'darwin'
+      ? ['open', browser ? ['-a', browser, url] : [url]]
+      : browser
+        ? [browser, [url]]
+        : process.platform === 'win32'
+          ? ['rundll32', ['url.dll,FileProtocolHandler', url]] // not `start`: cmd would cut the address at &
+          : ['xdg-open', [url]]
+  const failed = () => die(`could not open ${browser || 'the browser'}. The address:\n${url}`)
+  // `open` says at once whether it worked; the others may be the browser itself, which keeps running
+  if (process.platform === 'darwin') {
+    if (spawnSync(cmd, args, { stdio: 'ignore' }).status !== 0) failed()
+    return
+  }
+  const child = spawn(cmd, args, { stdio: 'ignore', detached: true })
+  child.on('error', failed)
+  child.unref()
+}
+
+function cmdOpen(ws, target, opts) {
+  const url = openUrl(ws, need(ws, target), appUrl(opts.app))
+  if (opts.print) return console.log(url)
+  console.log(`Opening ${workspaceName(ws)}  (${tilde(ws.root)})`)
+  openBrowser(url, opts.browser || process.env.PEEPO_BROWSER)
+}
+
+const isPath = (s) => !!s && (/^(\.{1,2}|~)?[\\/]/.test(s) || /^(\.{1,2}|~)$/.test(s) || /^[a-z]:[\\/]/i.test(s))
+const expand = (p) => resolve(p.replace(/^~(?=$|[\\/])/, () => homedir()))
+
+/** the workspace in a folder somebody named: below it, or in the project it is a part of */
+function workspaceIn(path) {
+  if (!existsSync(path)) return null
+  const top = gitTop(path)
+  return findBelow(path, 4) ?? (top && findBelow(top, 4))
+}
+
+// ------------------------------------------------------------------------------ workspaces, to-dos
+
+const GENERIC = ['peeponote', 'Home']
+function workspaceName(ws) {
+  const named = [ws.meta.name, root(ws)?.name].find((n) => n?.trim() && !GENERIC.includes(n.trim()))
+  return named ?? (gitTop(ws.root) ?? ws.root).split(sep).pop()
+}
+
+function cmdWorkspaces(dir) {
+  const found = findAllBelow(dir, 4)
+  if (!found.length) return console.log(`no workspaces in ${tilde(dir)}`)
+  for (const r of found) {
+    try {
+      const ws = loadWorkspace(r)
+      const n = Object.keys(ws.boards).length
+      console.log(`${workspaceName(ws)}  ${n} board${n === 1 ? '' : 's'}  ${r}`)
+    } catch (e) {
+      console.error(`skipping ${r}: ${e.message}`)
+    }
+  }
+}
+
+function cmdTodo(ws, target, opts) {
+  const hit = target ? need(ws, target) : null
+  let n = 0
+  for (const b of hit ? [hit.board] : Object.values(ws.boards)) {
+    for (const c of byPosition(b.cards.filter((x) => x.type === 'todo' && (!hit?.card || x.id === hit.card.id)))) {
+      const items = (c.items ?? []).filter((i) => opts.all || !i.done)
+      if (!items.length) continue
+      n += items.length
+      console.log(`${cardTitle(c)} on ${b.name}  <${cardPath(ws, b, c)}>`)
+      for (const it of items) console.log(indent(`- [${it.done ? 'x' : ' '}] ${oneLine(it.text)}`))
+    }
+  }
+  if (!n) console.log('nothing to do')
+}
+
+function die(message, code = 1) {
+  console.error(message)
+  process.exit(code)
+}
+
 function need(ws, target) {
   const hit = resolveTarget(ws, target)
   if (!hit) {
@@ -451,51 +619,74 @@ function need(ws, target) {
 
 // ------------------------------------------------------------------------------------------ main
 
-const argv = process.argv.slice(2)
-const opts = { full: false, mermaid: false, root: null }
+const COMMANDS = ['open', 'workspaces', 'tree', 'show', 'card', 'search', 'todo', 'graph', 'comments', 'reviews', 'json']
+const opts = { full: false, mermaid: false, all: false, print: false, root: null, app: null, browser: null }
 const args = []
-for (let i = 0; i < argv.length; i++) {
-  const a = argv[i]
-  if (a === '--full') opts.full = true
-  else if (a === '--mermaid') opts.mermaid = true
-  else if (a === '--root') opts.root = argv[++i]
-  else args.push(a)
+{
+  const argv = process.argv.slice(2)
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]
+    const name = a.replace(/^--/, '')
+    if (a === '--') {
+      args.push(...argv.slice(i + 1))
+      break
+    }
+    if (a === '-h' || a === '--help') args.unshift('help')
+    else if (!a.startsWith('-')) args.push(a)
+    else if (a.startsWith('--') && typeof opts[name] === 'boolean') opts[name] = true
+    else if (a.startsWith('--') && Object.hasOwn(opts, name)) opts[name] = argv[++i] ?? die(`${a} needs a value`)
+    else die(`unknown option: ${a}\nTry \`peepo help\``)
+  }
 }
-const [cmd, ...rest] = args
-const wsRoot = opts.root ? resolve(opts.root) : findWorkspace(process.cwd())
-if (!wsRoot || !existsSync(join(wsRoot, 'peeponote.json'))) {
-  console.error('No peeponote workspace found (peeponote.json). Run inside the repo or pass --root <dir>.')
-  process.exit(1)
+const [cmd = 'tree', ...rest] = args
+
+if (cmd === 'help') {
+  console.log(HELP)
+  process.exit(0)
 }
+if (!COMMANDS.includes(cmd)) die(`unknown command: ${cmd}\ncommands: ${COMMANDS.join(', ')}. Try \`peepo help\``)
+if (cmd === 'workspaces') {
+  cmdWorkspaces(expand(rest.join(' ') || opts.root || '.'))
+  process.exit(0)
+}
+
+// `peepo open <folder> [board]`: the workspace is the one in that folder
+const path = cmd === 'open' && !opts.root && isPath(rest[0]) ? expand(rest.shift()) : null
+const wsRoot = path ? workspaceIn(path) : opts.root ? resolve(opts.root) : findWorkspace(process.cwd())
+if (!wsRoot || !existsSync(join(wsRoot, 'peeponote.json')))
+  die(path ? `No peeponote workspace in ${path}` : 'No peeponote workspace found (peeponote.json). Run inside the repo or pass --root <folder>.')
 const ws = loadWorkspace(wsRoot)
+const target = rest.join(' ')
 
 switch (cmd) {
+  case 'open':
+    cmdOpen(ws, target, opts)
+    break
   case 'tree':
-  case undefined:
     cmdTree(ws)
     break
   case 'show':
-    cmdShow(ws, rest.join(' '), opts)
+    cmdShow(ws, target, opts)
     break
   case 'card':
-    cmdShow(ws, rest.join(' '), { ...opts, full: true })
+    cmdShow(ws, target, { ...opts, full: true })
     break
   case 'search':
     cmdSearch(ws, rest)
     break
+  case 'todo':
+    cmdTodo(ws, target, opts)
+    break
   case 'graph':
-    cmdGraph(ws, rest.join(' '), opts)
+    cmdGraph(ws, target, opts)
     break
   case 'json':
-    cmdJson(ws, rest.join(' '))
+    cmdJson(ws, target)
     break
   case 'comments':
-    cmdComments(ws, rest.join(' '))
+    cmdComments(ws, target)
     break
   case 'reviews':
     cmdReviews(ws)
     break
-  default:
-    console.error(`unknown command: ${cmd}\ncommands: tree, show, card, search, graph, json, comments, reviews`)
-    process.exit(1)
 }

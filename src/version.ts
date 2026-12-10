@@ -6,7 +6,7 @@
  * minor = a new feature, patch = fixes and polish. Every release that reaches `main` bumps this and adds
  * an entry here, in plain words, written for the person using peeponote rather than for git.
  */
-export const APP_VERSION = '1.9.2'
+export const APP_VERSION = '1.10.0'
 
 export interface Release {
   version: string
@@ -19,6 +19,17 @@ export interface Release {
 }
 
 export const CHANGELOG: Release[] = [
+  {
+    version: '1.10.0',
+    date: '2026-12-10',
+    title: 'Open your boards from the disk or the terminal',
+    notes: [
+      'Open a folder has its own button at the bottom of the list, a shortcut (⌘O, or Ctrl+O) and a place on the welcome screen.',
+      'Picking a folder you already have opens that workspace instead of listing it twice, and peeponote asks before it puts anything into a folder without boards.',
+      'New for the terminal: peepo open shows a board in your browser, by its name, its peepo:// link or the folder it lives in. You pick the folder once, and after that it opens by itself. If the workspace is already open in another tab, that tab goes to the board.',
+      'Also for the terminal: peepo todo lists what is left to do, peepo workspaces finds your workspaces, and peepo help explains the rest.',
+    ],
+  },
   {
     version: '1.9.2',
     date: '2026-12-09',

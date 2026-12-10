@@ -5,6 +5,8 @@ import { Peepo } from './Peepo'
 import { BoardIconView } from './BoardIcon'
 import { useArrivals } from '../canvas/arrivals'
 import { revealFolder, supportsFolderAccess } from '../fs'
+import { openFolder } from './openFolder'
+import { kbd } from './keys'
 import { copyLink } from '../nav/links'
 import { countItems } from '../store/removeCards'
 import { useProperties } from './PropertiesDialog'
@@ -34,8 +36,8 @@ interface Menu {
 
 /**
  * The switcher on top says which workspace is open and lists the others; the list below holds only the boards of the
- * open one. A workspace stands on its own (on this device, or shared on GitHub), and everything about where it is kept
- * lives in the switcher, out of the way.
+ * open one. A workspace stands on its own (on this device, or shared on GitHub). Opening a folder from the disk is in the
+ * switcher too, but has a button of its own at the bottom: people looked for it and didn't find it.
  */
 export function Sidebar({ onOpenSettings, onNavigate, onClose }: { onOpenSettings: () => void; onNavigate?: () => void; onClose?: () => void }) {
   const boards = useWorkspace(selectBoards)
@@ -52,7 +54,6 @@ export function Sidebar({ onOpenSettings, onNavigate, onClose }: { onOpenSetting
   }
   const openSpace = useWorkspace((s) => s.openSpace)
   const createSpace = useWorkspace((s) => s.createSpace)
-  const addFolderSpace = useWorkspace((s) => s.addFolderSpace)
   const createBoard = useWorkspace((s) => s.createBoard)
   const removeCards = useWorkspace((s) => s.removeCards)
   const readOnly = useReadOnly()
@@ -131,7 +132,7 @@ export function Sidebar({ onOpenSettings, onNavigate, onClose }: { onOpenSetting
     sep,
     { kind: 'item', label: 'New workspace', icon: '+', disabled: !!busy, onClick: () => void newWorkspace() },
     { kind: 'item', label: 'Open from GitHub…', icon: '☁', disabled: !!busy, onClick: openFromGitHub },
-    ...(supportsFolderAccess ? [{ kind: 'item', label: 'Open a folder…', icon: '📁', disabled: !!busy, onClick: () => void addFolderSpace() } as MenuItem] : []),
+    { kind: 'item', label: 'Open a folder…', icon: '📁', shortcut: kbd('⌘O'), disabled: !!busy, onClick: () => void openFolder() },
   ]
 
   const spaceItems = (space: Space): MenuItem[] => [
@@ -290,7 +291,17 @@ export function Sidebar({ onOpenSettings, onNavigate, onClose }: { onOpenSetting
           />
         )}
       </nav>
-      <div className="flex gap-1 border-t border-(--hair) p-2">
+      <div className="flex flex-wrap gap-1 border-t border-(--hair) p-2">
+        {supportsFolderAccess && (
+          <button
+            onClick={() => void openFolder().then((ok) => ok && onNavigate?.())}
+            disabled={!!busy && busy !== 'syncing'}
+            title={`Open a workspace kept in a folder on this computer (${kbd('⌘O')})`}
+            className="w-full rounded-md bg-swamp-700 px-2 py-1 text-left text-[12px] font-semibold text-frog-100 hover:bg-swamp-600 disabled:opacity-40"
+          >
+            📁 Open a folder…
+          </button>
+        )}
         <button onClick={onOpenSettings} className="flex-1 rounded-md bg-swamp-700 px-2 py-1 text-left text-[12px] font-semibold text-frog-100 hover:bg-swamp-600">
           ⚙ Settings
         </button>

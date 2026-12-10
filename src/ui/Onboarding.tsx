@@ -2,6 +2,8 @@ import { useSettings } from '../store/settings'
 import { Peepo } from './Peepo'
 import { kbd } from './keys'
 import { openFromGitHub } from './dialogs'
+import { openFolder } from './openFolder'
+import { supportsFolderAccess } from '../fs'
 
 const primary = 'rounded-lg bg-frog-500 px-4 py-2 text-[14px] font-bold text-white hover:bg-frog-400'
 const ghost = 'rounded-lg px-4 py-2 text-[14px] font-semibold text-frog-200 hover:bg-(--hover-strong)'
@@ -12,11 +14,11 @@ const ghost = 'rounded-lg px-4 py-2 text-[14px] font-semibold text-frog-200 hove
  */
 export function Onboarding({ onFinish }: { onFinish: () => void }) {
   const set = useSettings((s) => s.set)
-  const finish = (thenOpen: boolean) => {
+  const finish = (then?: () => void) => {
     // the default plugins stay on; Settings → Plugins changes them any time, so the old one-time question never comes
     set({ onboarded: true, pluginsChosen: true })
     onFinish()
-    if (thenOpen) openFromGitHub()
+    then?.()
   }
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 p-4">
@@ -35,11 +37,16 @@ export function Onboarding({ onFinish }: { onFinish: () => void }) {
           <li>· {kbd('⌘Z')} undoes, History goes back further.</li>
         </ul>
         <div className="mt-6 flex flex-wrap items-center gap-2">
-          <button className={primary} autoFocus onClick={() => finish(false)}>
+          <button className={primary} autoFocus onClick={() => finish()}>
             Start
           </button>
-          <button className={ghost} onClick={() => finish(true)}>
-            Open a workspace from GitHub…
+          {supportsFolderAccess && (
+            <button className={ghost} onClick={() => finish(() => void openFolder())}>
+              Open a folder…
+            </button>
+          )}
+          <button className={ghost} onClick={() => finish(openFromGitHub)}>
+            Open from GitHub…
           </button>
         </div>
       </div>

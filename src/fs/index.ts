@@ -3,6 +3,10 @@ import { createFolderFS, supportsFolderAccess } from './fsa'
 import { kvDel, kvGet, kvSet } from './handleStore'
 import type { PeepoFS } from './types'
 import { DEFAULT_SLOT, LEGACY_FOLDER_KEY, type Space } from '../spaces/spaces'
+import type { FolderContents } from '../spaces/folder'
+import { WORKSPACE_FILE } from '../model/types'
+import { abs, exists, readText } from './types'
+import { findWorkspaces, rootHasOtherFiles } from './wsroot'
 
 export * from './types'
 export { supportsFolderAccess }
@@ -58,17 +62,44 @@ export async function requestFolderPermission(handle: FileSystemDirectoryHandle)
   return createFolderFS(handle)
 }
 
-/** Ask for a folder and remember it under `handleKey`. Null when the picker was cancelled. */
-export async function pickFolder(handleKey: string): Promise<{ fs: PeepoFS; name: string } | null> {
+/** Ask for a folder. Null when the picker was cancelled. */
+export async function pickFolder(): Promise<{ fs: PeepoFS; handle: FileSystemDirectoryHandle } | null> {
   if (!supportsFolderAccess) return null
   try {
     const handle = await window.showDirectoryPicker({ mode: 'readwrite' })
-    await kvSet(handleKey, handle)
-    return { fs: createFolderFS(handle), name: handle.name }
+    return { fs: createFolderFS(handle), handle }
   } catch (e) {
     if ((e as DOMException)?.name === 'AbortError') return null
     throw e
   }
+}
+
+/** keep a picked folder under `handleKey`, so the space opens again next time */
+export const rememberFolder = (handleKey: string, handle: FileSystemDirectoryHandle): Promise<void> => kvSet(handleKey, handle)
+
+/** the space that already is this folder, if any */
+export async function spaceOfFolder(handle: FileSystemDirectoryHandle, spaces: Space[]): Promise<Space | null> {
+  for (const s of spaces) {
+    if (s.store.kind !== 'folder') continue
+    const known = await kvGet<FileSystemDirectoryHandle>(s.store.handleKey).catch(() => undefined)
+    if (known && (await known.isSameEntry(handle).catch(() => false))) return s
+  }
+  return null
+}
+
+/** what's in a picked folder, before anything is written into it */
+export async function lookInside(fs: PeepoFS): Promise<FolderContents> {
+  const workspaces = await Promise.all(
+    (await findWorkspaces(fs)).map(async (dir) => {
+      try {
+        const { rootBoardId } = JSON.parse(await readText(fs, abs(fs, dir ? `${dir}/${WORKSPACE_FILE}` : WORKSPACE_FILE))) as { rootBoardId?: string }
+        return { dir, rootId: rootBoardId }
+      } catch {
+        return { dir }
+      }
+    }),
+  )
+  return { workspaces, isRepo: await exists(fs, abs(fs, '.git')), hasFiles: await rootHasOtherFiles(fs) }
 }
 
 /** Remove a space's data from this device: a browser slot is wiped, a folder is only forgotten (its files stay). */

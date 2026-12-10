@@ -33,11 +33,13 @@ import { applyTheme, resolveTheme } from './theme/themes'
 import { useIsMobile } from './canvas/touch'
 import { APP_VERSION } from './version'
 import { openLink, parseLink, reflectBoardInHash } from './nav/links'
+import { listenToOtherTabs, onHash, startApp } from './nav/openFlow'
+import { OpenRequestDialog } from './ui/OpenRequestDialog'
+import { openFolder } from './ui/openFolder'
 import { OpenRemoteDialog, ShareDialog } from './ui/GitHubDialogs'
 
 export default function App() {
   const status = useWorkspace((s) => s.status)
-  const boot = useWorkspace((s) => s.boot)
   const save = useWorkspace((s) => s.save)
   const currentBoardId = useWorkspace((s) => s.currentBoardId)
   const board = useWorkspace((s) => (s.currentBoardId ? selectBoards(s)[s.currentBoardId] : undefined))
@@ -55,8 +57,9 @@ export default function App() {
   })
 
   useEffect(() => {
-    boot()
-  }, [boot])
+    void startApp()
+    return listenToOtherTabs()
+  }, [])
 
   // what's new: once per version, and from the sidebar / Settings → About whenever you like
   const [changelog, setChangelog] = useState<null | { mode: ChangelogMode }>(null)
@@ -125,6 +128,11 @@ export default function App() {
         e.preventDefault()
         toggleViewOnly()
       }
+      // ⌘O: a workspace from a folder on this computer
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'o') {
+        e.preventDefault()
+        if (!useWorkspace.getState().busy) void openFolder()
+      }
       if ((e.metaKey || e.ctrlKey) && e.key === ',') {
         e.preventDefault()
         setShowSettings(true)
@@ -140,6 +148,7 @@ export default function App() {
     const go = () => {
       const t = parseLink(location.hash)
       if (t && !openLink(t)) return
+      onHash()
     }
     go()
     window.addEventListener('hashchange', go)
@@ -227,6 +236,7 @@ export default function App() {
       {showSettings && <SettingsDialog onClose={() => setShowSettings(false)} />}
       <ShareDialog />
       <OpenRemoteDialog />
+      <OpenRequestDialog />
       <ConfirmDialog />
       <BigFilesDialog />
       <ErrorDialog />

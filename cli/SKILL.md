@@ -1,6 +1,6 @@
 ---
 name: peeponote-boards
-description: Read the project's peeponote design boards (story, dialogue trees, quests, lore, to-dos) from the terminal. Use whenever a task refers to "the board", the story/lore designed in peeponote, a peepo:// link, or when implementing something that was planned on the boards.
+description: Read the project's peeponote design boards (story, dialogue trees, quests, lore, to-dos) from the terminal, or open one in the browser. Use whenever a task refers to "the board", the story/lore designed in peeponote, a peepo:// link, or when implementing something that was planned on the boards.
 ---
 
 # peeponote boards
@@ -16,6 +16,8 @@ node .claude/skills/peeponote-boards/peepo.mjs show <target> --full  # don't tru
 node .claude/skills/peeponote-boards/peepo.mjs card <target>         # one card in full
 node .claude/skills/peeponote-boards/peepo.mjs search <words…>       # full text over every board → hits with addresses
 node .claude/skills/peeponote-boards/peepo.mjs graph <target>        # story / dialogue flow (entry points, choice → next node); add --mermaid for a diagram
+node .claude/skills/peeponote-boards/peepo.mjs todo [target]         # what is left on the to-do lists; --all adds what is done
+node .claude/skills/peeponote-boards/peepo.mjs open [target]         # show a board or card to the person, in their browser (only when asked to)
 node .claude/skills/peeponote-boards/peepo.mjs json <target>         # raw JSON when you need a field the views don't show
 node .claude/skills/peeponote-boards/peepo.mjs comments [target]     # review threads: who said what about which card, resolved or not
 node .claude/skills/peeponote-boards/peepo.mjs reviews               # open review requests, reviewers, verdicts

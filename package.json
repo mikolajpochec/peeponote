@@ -1,13 +1,16 @@
 {
   "name": "peeponote",
   "private": true,
-  "version": "1.9.2",
+  "version": "1.10.0",
   "type": "module",
+  "bin": {
+    "peepo": "cli/peepo.mjs"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "test": "bun test src",
+    "test": "bun test src cli",
     "preview": "vite preview"
   },
   "dependencies": {

@@ -36,8 +36,9 @@ Your repo is the backend: no server, no database, just a static PWA.</p>
   straight from it.
 - **Plugins for your kind of work.** **Story** plans scenes, quests and dialogue with choices;
   **Code** draws flowcharts with decisions, loops and labelled lines.
-- **Reads well for Claude and the terminal.** `cli/peepo.mjs` prints boards as markdown (`tree`,
-  `show`, `search`, `graph --mermaid`), and `cli/SKILL.md` makes it a Claude Code skill.
+- **Works from the terminal, and for Claude.** `peepo open` shows a board in the browser; `peepo tree`,
+  `show`, `search`, `todo` and `graph --mermaid` print boards as markdown. `cli/SKILL.md` makes it a
+  Claude Code skill.
 
 <table>
   <tr>
@@ -51,6 +52,20 @@ Your repo is the backend: no server, no database, just a static PWA.</p>
     <td align="center"><b>Story</b> planning</td>
   </tr>
 </table>
+
+## In the terminal
+
+`cli/peepo.mjs` is one file without dependencies. Get the `peepo` command with `bun link` in a clone of this repo, then
+
+```sh
+peepo open                    # the workspace you're in, in the browser
+peepo open Lore               # one board (or a card), by name or peepo:// link
+peepo open ~/games/vampire    # a workspace somewhere else
+peepo todo                    # what is left on the to-do lists
+peepo help                    # everything else
+```
+
+The first time, the browser asks you to pick the folder. After that it opens by itself (Chrome and Edge).
 
 ## Develop
 

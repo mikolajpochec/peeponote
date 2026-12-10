@@ -31,9 +31,10 @@ export const shortRepo = (u: string) => u.replace(/^https?:\/\//, '').replace(/^
 export const whereShared = (u: string) => (webUrl(u) ? `On GitHub: ${shortRepo(u)}` : `Shared at ${shortRepo(u)}`)
 export const webUrl = (u: string) => (/^https?:\/\/github\.com\//.test(u) ? u.replace(/\.git$/, '') : null)
 
-/** the frame both dialogs share */
-function Frame({ peepo, title, sub, onClose, children }: { peepo: PeepoName; title: string; sub?: ReactNode; onClose: () => void; children: ReactNode }) {
+/** the frame these dialogs share; without `onClose` only its own buttons lead out */
+export function Frame({ peepo, title, sub, onClose, children }: { peepo: PeepoName; title: string; sub?: ReactNode; onClose?: () => void; children: ReactNode }) {
   useEffect(() => {
+    if (!onClose) return
     const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
@@ -47,9 +48,11 @@ function Frame({ peepo, title, sub, onClose, children }: { peepo: PeepoName; tit
             <div className="text-lg font-black">{title}</div>
             {sub && <div className={hint}>{sub}</div>}
           </div>
-          <button onClick={onClose} className="text-frog-200/60 hover:text-white" aria-label="Close">
-            ✕
-          </button>
+          {onClose && (
+            <button onClick={onClose} className="text-frog-200/60 hover:text-white" aria-label="Close">
+              ✕
+            </button>
+          )}
         </div>
         {children}
       </div>

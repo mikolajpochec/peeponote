@@ -3,6 +3,14 @@
 Versions are `MAJOR.MINOR.PATCH`: major = the repo format or the way you work changes, minor = a new feature,
 patch = fixes and polish. Written from `src/version.ts` by `bun scripts/changelog.ts`.
 
+## 1.10.0 — Open your boards from the disk or the terminal
+*2026-12-10*
+
+- Open a folder has its own button at the bottom of the list, a shortcut (⌘O, or Ctrl+O) and a place on the welcome screen.
+- Picking a folder you already have opens that workspace instead of listing it twice, and peeponote asks before it puts anything into a folder without boards.
+- New for the terminal: peepo open shows a board in your browser, by its name, its peepo:// link or the folder it lives in. You pick the folder once, and after that it opens by itself. If the workspace is already open in another tab, that tab goes to the board.
+- Also for the terminal: peepo todo lists what is left to do, peepo workspaces finds your workspaces, and peepo help explains the rest.
+
 ## 1.9.2 — Big files share again
 *2026-12-09*
 

@@ -2,13 +2,14 @@ import { create } from 'zustand'
 import { assetFiles, needsSplit, readAsset, wholePath } from '../model/assetParts'
 import type { ReadCommitResult } from 'isomorphic-git'
 import {
-  abs, exists, forgetSpaceStorage, legacyActiveSlot, legacyFolderName, mkdirp, mountSpace, pickFolder, readBytes, readText, requestFolderPermission,
+  abs, exists, forgetSpaceStorage, legacyActiveSlot, legacyFolderName, lookInside, mkdirp, mountSpace, pickFolder, readBytes, readText, rememberFolder, requestFolderPermission, spaceOfFolder,
   writeBytes, writeText, type PeepoFS,
 } from '../fs'
 import { createBrowserFS } from '../fs/lightning'
 import {
   migrateLegacy, nameFromUrl, newBrowserSpace, patchSpace, removeSpace, sameRemote, spaceForRemote, spaceTitle, uniqueName, upsertSpace, type Space,
 } from '../spaces/spaces'
+import { judgeFolder } from '../spaces/folder'
 import { createCheckpointer } from '../spaces/checkpoint'
 import { versionTitle } from '../spaces/versionTitle'
 import * as repo from '../git/repo'
@@ -110,8 +111,11 @@ interface WorkspaceState {
   openSpace: (id: string) => Promise<boolean>
   /** a new, empty top-level board on this device; opens it and returns its id */
   createSpace: (name: string) => Promise<string | null>
-  /** a top-level board kept in a folder on disk (asks for the folder) */
-  addFolderSpace: () => Promise<boolean>
+  /**
+   * a workspace kept in a folder on disk (asks for the folder). `wantRootId`: only the workspace with this root
+   * board will do, anything else is 'other' and stays untouched.
+   */
+  addFolderSpace: (wantRootId?: string) => Promise<'opened' | 'cancelled' | 'other'>
   /** a board shared on GitHub (or another git host): downloaded once into its own storage, then opened */
   openRemote: (url: string, token?: string) => Promise<boolean>
   /** take a top-level board off this device (its GitHub copy, or its folder's files, stay where they are) */
@@ -437,7 +441,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
     const { meta, boards, remoteUrl } = get()
     const name = spaceTitle(meta?.name, meta ? boards[meta.rootBoardId]?.name : undefined, space.name)
     const remote = remoteUrl ?? undefined
-    if (name !== space.name || remote !== space.remote) st.setSpaces((l) => patchSpace(l, space.id, { name, remote }))
+    const rootId = meta?.rootBoardId ?? space.rootId
+    if (name !== space.name || remote !== space.remote || rootId !== space.rootId) st.setSpaces((l) => patchSpace(l, space.id, { name, remote, rootId }))
   }
 
   /** leave the open space tidy: last edits written, and on a device-only board, kept as a version */
@@ -802,19 +807,47 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
       return ok ? space.id : null
     },
 
-    addFolderSpace: async () => {
+    addFolderSpace: async (wantRootId) => {
+      const picked = await pickFolder()
+      if (!picked) return 'cancelled'
+      const { fs, handle } = picked
+      set({ busy: 'loading' }) // looking through a big folder takes a while
+      const inside = await lookInside(fs).finally(() => set({ busy: null }))
+      const verdict = judgeFolder(inside, wantRootId)
+      if (verdict.kind === 'other') return 'other'
+      // a workspace picked again: the one in the list, not a second one on the same files
+      const known = await spaceOfFolder(handle, useSettings.getState().spaces)
+      if (!known && verdict.kind === 'ask-start') {
+        const ok = await confirm({
+          title: `Start a workspace in ${handle.name}?`,
+          message: 'There are no boards in this folder yet. peeponote would keep its own files next to what is already there.',
+          confirmLabel: 'Start one here',
+          peepo: 'peepoThink',
+        })
+        if (!ok) return 'cancelled'
+      }
+      if (!known && verdict.kind === 'ask-nested') {
+        const ok = await confirm({
+          title: `Is ${handle.name} a part of a bigger project?`,
+          message: 'Its boards have no history of their own. If they belong to a project with Git, cancel and pick the folder of the whole project instead.',
+          confirmLabel: 'No, open it',
+          peepo: 'peepoThink',
+        })
+        if (!ok) return 'cancelled'
+      }
+      if ('dir' in verdict && verdict.dir !== undefined) localStorage.setItem(`peeponote-wsroot:${fs.label}`, verdict.dir)
+      if (known) return (await get().openSpace(known.id)) ? 'opened' : 'cancelled'
       const handleKey = `folder:${newId()}`
-      const picked = await pickFolder(handleKey)
-      if (!picked) return false
-      const space: Space = { id: handleKey, name: picked.name, store: { kind: 'folder', handleKey }, addedAt: Date.now() }
+      await rememberFolder(handleKey, handle)
+      const space: Space = { id: handleKey, name: handle.name, store: { kind: 'folder', handleKey }, addedAt: Date.now() }
       useSettings.getState().setSpaces((l) => upsertSpace(l, space))
       if (get().status === 'ready') await leaveSpace()
-      nextSeed = { name: picked.name }
+      nextSeed = { name: handle.name }
       useSettings.getState().set({ activeSpace: space.id })
       set({ spaceId: space.id })
-      await openFs(picked.fs)
+      await openFs(fs)
       nextSeed = null
-      return get().status === 'ready'
+      return get().status === 'ready' ? 'opened' : 'cancelled'
     },
 
     openRemote: async (url, token) => {

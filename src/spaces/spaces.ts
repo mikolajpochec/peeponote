@@ -17,6 +17,8 @@ export interface Space {
   store: SpaceStore
   /** where it's shared, when it is (cached; the repo's own git config is the truth) */
   remote?: string
+  /** its root board's id (cached): how a link from the terminal finds it */
+  rootId?: string
   /** a key remembered for this repo before 1.9; only used when no GitHub account is signed in */
   token?: string
   addedAt: number
