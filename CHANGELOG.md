@@ -3,6 +3,11 @@
 Versions are `MAJOR.MINOR.PATCH`: major = the repo format or the way you work changes, minor = a new feature,
 patch = fixes and polish. Written from `src/version.ts` by `bun scripts/changelog.ts`.
 
+## 1.10.2 — Saving twice in a row shares once
+*2026-12-10*
+
+- Pressing Save again while a big save is still going out no longer makes an empty version or ends with "Sync failed".
+
 ## 1.10.1 — Rounded pictures are round again
 *2026-12-10*
 

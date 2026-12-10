@@ -69,3 +69,76 @@ describe('ghPush and files GitHub refuses', () => {
     }
   })
 })
+
+describe('ghPush when GitHub will not move the branch', () => {
+  /** a repo with two commits, the first already on GitHub; `patch` answers each attempt to move the branch */
+  async function push(patch: (attempt: number, setRemote: (sha: string) => void, local: string) => Response, force = false) {
+    const { mkdtemp, rm } = await import('node:fs/promises')
+    const nodeFs = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const git = (await import('isomorphic-git')).default
+    const { ghPush } = await import('./githubApi')
+    const dir = await mkdtemp(`${tmpdir()}/pn-ref-`)
+    const realFetch = globalThis.fetch
+    const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
+    try {
+      const author = { name: 'a', email: 'a@b.c' }
+      await git.init({ fs: nodeFs, dir, defaultBranch: 'main' })
+      nodeFs.writeFileSync(`${dir}/a.txt`, 'a')
+      await git.add({ fs: nodeFs, dir, filepath: 'a.txt' })
+      const first = await git.commit({ fs: nodeFs, dir, message: 'one', author })
+      const local = await git.commit({ fs: nodeFs, dir, message: 'two', author })
+      const { commit } = await git.readCommit({ fs: nodeFs, dir, oid: first })
+      let remote = first
+      let attempts = 0
+      globalThis.fetch = (async (url: string, init?: RequestInit) => {
+        const path = String(url).replace('https://api.github.com/repos/o/r', '')
+        const method = init?.method ?? 'GET'
+        if (method === 'PATCH') return patch(++attempts, (sha) => (remote = sha), local)
+        if (method === 'POST' && path === '/git/commits') return json({ sha: local }, 201)
+        if (path.startsWith('/git/ref/')) return json({ object: { sha: remote } })
+        if (path.startsWith('/git/commits/')) return json({ tree: { sha: commit.tree } })
+        if (path.startsWith('/git/trees/')) return json({ tree: [] })
+        return json({ message: `unexpected ${method} ${path}` }, 500)
+      }) as typeof fetch
+      const fs = { kind: 'opfs', label: 'test', dir, promises: nodeFs.promises } as unknown as Parameters<typeof ghPush>[0]
+      const result = await ghPush(fs, { owner: 'o', repo: 'r', branch: 'main', token: 't' }, undefined, force).catch((e: unknown) => e)
+      const tracked = await git.resolveRef({ fs: nodeFs, dir, ref: 'refs/remotes/origin/main' }).catch(() => null)
+      return { result, attempts, tracked, local }
+    } finally {
+      globalThis.fetch = realFetch
+      await rm(dir, { recursive: true, force: true })
+    }
+  }
+  const refused = (message = 'Reference cannot be updated') => new Response(JSON.stringify({ message }), { status: 422 })
+
+  test('another push already put the same commit there: shared', async () => {
+    const r = await push((_n, setRemote, local) => (setRemote(local), refused()))
+    expect(r.result).toEqual({ pushed: 1 })
+    expect(r.attempts).toBe(1)
+    expect(r.tracked).toBe(r.local)
+  })
+
+  test('someone else moved the branch: fetch and combine', async () => {
+    const r = await push((_n, setRemote) => (setRemote('f'.repeat(40)), refused()))
+    expect((r.result as Error).name).toBe('NotFastForwardError')
+  })
+
+  test('GitHub is busy with the branch for a moment: tries again', async () => {
+    const r = await push((n) => (n === 1 ? refused() : new Response('{}')))
+    expect(r.result).toEqual({ pushed: 1 })
+    expect(r.attempts).toBe(2)
+  })
+
+  test('GitHub keeps refusing a branch nobody moved: its own message comes out', async () => {
+    const r = await push(() => refused())
+    expect((r.result as Error).message).toBe('Reference cannot be updated')
+    expect(r.attempts).toBe(4)
+  }, 15_000)
+
+  test('a refusal that is not about a race is not retried', async () => {
+    const r = await push(() => refused('Repository rule violations found'))
+    expect((r.result as Error).message).toBe('Repository rule violations found')
+    expect(r.attempts).toBe(1)
+  })
+})

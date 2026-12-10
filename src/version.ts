@@ -6,7 +6,7 @@
  * minor = a new feature, patch = fixes and polish. Every release that reaches `main` bumps this and adds
  * an entry here, in plain words, written for the person using peeponote rather than for git.
  */
-export const APP_VERSION = '1.10.1'
+export const APP_VERSION = '1.10.2'
 
 export interface Release {
   version: string
@@ -19,6 +19,12 @@ export interface Release {
 }
 
 export const CHANGELOG: Release[] = [
+  {
+    version: '1.10.2',
+    date: '2026-12-10',
+    title: 'Saving twice in a row shares once',
+    notes: ['Pressing Save again while a big save is still going out no longer makes an empty version or ends with "Sync failed".'],
+  },
   {
     version: '1.10.1',
     date: '2026-12-10',

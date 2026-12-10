@@ -27,6 +27,7 @@ import { detectKind } from '../model/assetKind'
 import { tutorialBoards } from '../model/tutorial'
 import { useSettings } from './settings'
 import { toast } from './toast'
+import { whenIdle } from './whenIdle'
 import { confirm } from '../ui/confirm'
 import { kbd } from '../ui/keys'
 import { diffWorkspaces, formatAuthors, useArrivals } from '../canvas/arrivals'
@@ -1344,6 +1345,14 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
         toast.ok('Saved on this device.', 'peepoClap')
         return true
       }
+      // one save or sync at a time: a second ⌘S during a slow one used to make an empty version and race it to GitHub
+      let waited = false
+      while (get().busy) {
+        waited = true
+        await whenIdle(useWorkspace)
+      }
+      if (get().fs !== fs || get().viewingRef) return false
+      if (waited && !isDirty(get()) && !get().pendingSync) return true // the one before took everything
       if (!isDirty(get())) {
         if (get().pendingSync) {
           await get().sync()
@@ -1353,6 +1362,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
         return false
       }
       set({ busy: 'saving' })
+      let mine = true // `busy` is ours to clear, until the sync takes over
       try {
         await get().flush()
         await collectUnusedAssets(fs, get().boards)
@@ -1372,6 +1382,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
         // a save also syncs when a remote is set up: pull others' work, merge if needed, push
         if (get().remoteUrl && useSettings.getState().token) {
           set({ busy: null })
+          mine = false
           if (get().keyExpired) {
             keyDied(true)
             toast.info('Saved in this browser. It goes out once you paste a new GitHub key.', 'peepoSit')
@@ -1387,7 +1398,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
         toast.fail('Save failed', e, { storage: get().fs?.label, head: get().head?.oid, remote: get().remoteUrl })
         return false
       } finally {
-        set({ busy: null })
+        if (mine) set({ busy: null })
       }
     },
 
@@ -1519,6 +1530,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
       const ctx = syncCtx()
       if (!ctx || get().busy || get().viewingRef || get().divergence || get().keyExpired || document.visibilityState === 'hidden' || !navigator.onLine) return
       const { fs } = ctx
+      let mine = false // `busy` is ours to clear; a save or sync may start while we are still looking
       try {
         const remote = await fetchRemote(ctx)
         const local = await repo.headOid(fs)
@@ -1534,7 +1546,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
             if (!dirty && ctx.auth.token) {
               const probe = await mergeRemote(fs, local!, remote, 'ours', identity(), progress, true)
               if (probe.conflicts === 0) {
+                if (get().busy) return
                 set({ busy: 'syncing', busyDetail: 'combining changes…' })
+                mine = true
                 await mergeRemote(fs, local!, remote, 'ours', identity(), progress)
                 await reloadBoards(fs)
                 await pushRemote(ctx, progress)
@@ -1550,9 +1564,11 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
         if (isDirty(get()) && useSettings.getState().autoPull && !get().busy) {
           // others' commits don't touch what I'm editing → pull them in and keep my drafts on top
           set({ busy: 'syncing', busyDetail: 'bringing in changes…' })
+          mine = true
           const who = await authorsBetween(fs, remote, local)
           const ok = await pullUnderDrafts(fs, local!, remote)
           set({ busy: null, busyDetail: null })
+          mine = false
           if (ok) {
             lastNotifiedRemote = remote
             toast.ok(`${who} made changes. Yours are still here.`, 'peepoHey')
@@ -1575,6 +1591,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
         }
         if (get().busy) return // a save started meanwhile
         set({ busy: 'syncing', busyDetail: 'pulling changes…' })
+        mine = true
         const who = await authorsBetween(fs, remote, local)
         await resetTo(fs, remote)
         await reloadBoards(fs)
@@ -1585,7 +1602,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
         console.warn('auto-sync', e)
         if (diedOfBadKey(e, ctx)) keyDied(false)
       } finally {
-        if (get().busy === 'syncing') set({ busy: null, busyDetail: null })
+        if (mine) set({ busy: null, busyDetail: null })
       }
     },
 

@@ -277,12 +277,23 @@ export async function ghPush(fs: PeepoFS, target: GitHubTarget, progress: Progre
   progress('updating branch…')
   const branchRef = `/git/refs/heads/${encodeURIComponent(target.branch)}`
   if (remote) {
-    try {
-      await gh.req('PATCH', branchRef, { sha: local, force })
-    } catch (e) {
-      // someone pushed between our fetch and this update → let the sync layer fetch again and merge
-      if (e instanceof GitHubError && e.status === 422 && /fast.?forward/i.test(e.message)) throw new NotFastForwardError()
-      throw e
+    // Two pushes at once (a second tab, a terminal): GitHub locks the branch for one of them and answers the other
+    // "Reference cannot be updated". Where the branch ended up says what really happened.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await gh.req('PATCH', branchRef, { sha: local, force })
+        break
+      } catch (e) {
+        if (!(e instanceof GitHubError) || e.status !== 422) throw e
+        // someone pushed between our fetch and this update → let the sync layer fetch again and merge
+        if (/fast.?forward/i.test(e.message)) throw new NotFastForwardError()
+        if (!/cannot be updated/i.test(e.message)) throw e
+        const now = await gh.getRef(target.branch)
+        if (now === local) break // the other push carried the same commit
+        if (now !== remote && !force) throw new NotFastForwardError()
+        if (attempt === 4) throw e
+        await new Promise((resolve) => setTimeout(resolve, 500 * 2 ** (attempt - 1)))
+      }
     }
   }
   else if (seededBranch === target.branch) await gh.req('PATCH', branchRef, { sha: local, force: true }) // replace the seed commit
